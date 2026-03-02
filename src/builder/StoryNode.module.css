@@ -1,0 +1,93 @@
+.node {
+  width: 230px;
+  background: var(--color-surface-1);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  cursor: grab;
+  transition:
+    box-shadow   var(--transition-fast),
+    border-color var(--transition-fast),
+    transform    var(--transition-fast);
+  overflow: hidden;
+  font-family: var(--font-sans);
+}
+
+.node:hover {
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-border-hover);
+}
+
+.node.selected {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-md), 0 0 0 3px var(--color-accent-subtle);
+}
+
+/* ── Colored top stripe by node type ────────────────────────────────── */
+.stripe {
+  height: 3px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+}
+
+/* ── Body ────────────────────────────────────────────────────────────── */
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  padding: 0 12px 4px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 12px 10px;
+}
+
+.metaItem {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+/* ── React Flow Handles ──────────────────────────────────────────────── */
+.handle {
+  width: 10px !important;
+  height: 10px !important;
+  background: var(--color-surface-1) !important;
+  border: 2px solid var(--color-border-strong) !important;
+  border-radius: 50% !important;
+  transition: border-color var(--transition-fast), transform var(--transition-fast) !important;
+}
+
+.handle:hover {
+  border-color: var(--color-accent) !important;
+  transform: scale(1.3) !important;
+}
+
+/* Node-type stripe colors */
+.stripe-SCENE_OPEN     { background: #5457E5; }
+.stripe-CHARACTER_MOVE { background: #16A34A; }
+.stripe-VEHICLE_ENTER  { background: #2563EB; }
+.stripe-ZOOM_TO_UI     { background: #C27803; }
+.stripe-INTERACTIVE    { background: #DB2777; }
+.stripe-BRANCH         { background: #7C3AED; }
+.stripe-WAIT           { background: #64748B; }
+.stripe-SCENE_END      { background: #DC2626; }

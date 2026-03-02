@@ -1,0 +1,241 @@
+/* VideoPanel — dark car-screen video call UI */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: #05080F;
+  color: #E8EEFF;
+  font-family: var(--font-sans, 'Inter', sans-serif);
+  overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: rgba(255,255,255,0.04);
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+
+.recDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #EF4444;
+  animation: pulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.callLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.85);
+}
+
+.timer {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #5457E5;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.headerRight { display: flex; align-items: center; }
+
+.participants {
+  font-size: 12px;
+  color: rgba(255,255,255,0.45);
+}
+
+/* ── Grid layout ─────────────────────────────────────────────────────── */
+.grid {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.featured {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar {
+  width: 160px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ── Video tile ──────────────────────────────────────────────────────── */
+.tile {
+  position: relative;
+  background: #0D1428;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  transition: border-color 0.2s;
+}
+
+.tileLarge {
+  height: 100%;
+  border-radius: 16px;
+}
+
+.tileSpeaking {
+  border-color: rgba(84, 87, 229, 0.7);
+  box-shadow: 0 0 0 2px rgba(84,87,229,0.25);
+}
+
+.tileAvatar {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tileOff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tileOffLabel {
+  font-size: 11px;
+  color: rgba(255,255,255,0.35);
+}
+
+.tileInitials {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.tileLarge .tileInitials {
+  width: 80px;
+  height: 80px;
+  font-size: 28px;
+}
+
+.tileName {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.85);
+  background: rgba(0,0,0,0.55);
+  padding: 3px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.tileLarge .tileName { font-size: 13px; }
+
+.selfTag { color: rgba(255,255,255,0.4); font-weight: 400; }
+
+.tileMute { font-size: 10px; }
+
+@keyframes speak {
+  0%, 100% { transform: scale(1);    opacity: 1;   }
+  50%       { transform: scale(1.06); opacity: 0.7; }
+}
+
+.speakingIndicator {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid rgba(84,87,229,0.6);
+  animation: speak 0.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ── Controls bar ────────────────────────────────────────────────────── */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 20px;
+  background: rgba(255,255,255,0.03);
+  border-top: 1px solid rgba(255,255,255,0.07);
+  flex-shrink: 0;
+}
+
+.ctrl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 16px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  color: rgba(255,255,255,0.75);
+  font-size: 20px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, color 0.15s;
+  min-width: 64px;
+}
+
+.ctrl span {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ctrl:hover { background: rgba(255,255,255,0.14); color: #fff; }
+
+.ctrlOff {
+  background: rgba(239,68,68,0.15);
+  border-color: rgba(239,68,68,0.3);
+  color: #EF4444;
+}
+.ctrlOff:hover { background: rgba(239,68,68,0.25); }
+
+.endCall {
+  background: rgba(239,68,68,0.18);
+  border-color: rgba(239,68,68,0.35);
+  color: #EF4444;
+}
+.endCall:hover { background: rgba(239,68,68,0.35); }

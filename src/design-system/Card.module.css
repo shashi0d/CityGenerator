@@ -1,0 +1,65 @@
+.card {
+  background: var(--color-surface-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  transition:
+    border-color var(--transition-normal),
+    box-shadow   var(--transition-normal),
+    transform    var(--transition-normal);
+}
+
+/* ── Padding variants ───────────────────────────────────────────────── */
+.pad-none { padding: 0; }
+.pad-sm   { padding: var(--space-3); }
+.pad-md   { padding: var(--space-4) var(--space-5); }
+.pad-lg   { padding: var(--space-6); }
+
+/* ── Hoverable ──────────────────────────────────────────────────────── */
+.hoverable:hover {
+  border-color: var(--color-border-hover);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+/* ── Glass variant ──────────────────────────────────────────────────── */
+.glass {
+  background: var(--color-glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: var(--color-glass-border);
+}
+
+/* ── Elevated ───────────────────────────────────────────────────────── */
+.elevated {
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── Active / Selected ──────────────────────────────────────────────── */
+.selected {
+  border-color: var(--color-accent-muted);
+  box-shadow: 0 0 0 1px var(--color-accent-subtle), var(--shadow-md);
+  background: var(--color-accent-subtle);
+}
+
+/* ── Header / Body sections ─────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.body {
+  padding: var(--space-4) var(--space-5);
+}
+
+.footer {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

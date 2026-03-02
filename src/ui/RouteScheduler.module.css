@@ -1,0 +1,599 @@
+/* RouteScheduler — fullscreen AV route planning UI
+   Design: dark car-interface (Tesla / Rivian aesthetic)
+   Deep navy base · blue/teal accents · large destination cards */
+
+/* ── Panel shell ─────────────────────────────────────────────────────── */
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: #070b18;
+    overflow: hidden;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color: rgba(255, 255, 255, 0.88);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 22px 36px 20px;
+    background: linear-gradient(135deg, #0d1a60 0%, #182780 50%, #0a1040 100%);
+    border-bottom: 1px solid rgba(84, 87, 229, 0.35);
+    flex-shrink: 0;
+    position: relative;
+    overflow: hidden;
+}
+
+/* Subtle CRT scanline texture on header */
+.header::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 3px,
+        rgba(0, 0, 0, 0.07) 3px,
+        rgba(0, 0, 0, 0.07) 4px
+    );
+    pointer-events: none;
+}
+
+/* Blue glow strip at top of header */
+.header::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(
+        to right,
+        transparent 0%,
+        rgba(84, 87, 229, 0.5) 20%,
+        rgba(140, 160, 255, 1) 50%,
+        rgba(84, 87, 229, 0.5) 80%,
+        transparent 100%
+    );
+    box-shadow: 0 0 18px rgba(84, 87, 229, 0.6), 0 0 40px rgba(84, 87, 229, 0.2);
+}
+
+.headerTitle {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    position: relative;
+    z-index: 1;
+}
+
+.headerIcon {
+    font-size: 32px;
+    line-height: 1;
+    filter: drop-shadow(0 0 14px rgba(84, 87, 229, 0.8));
+}
+
+.title {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    line-height: 1.1;
+    color: #fff;
+    text-shadow: 0 0 28px rgba(100, 130, 255, 0.55);
+}
+
+.subtitle {
+    font-size: 11px;
+    opacity: 0.50;
+    margin-top: 4px;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+/* AV status badge in header right */
+.headerMeta {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    position: relative;
+    z-index: 1;
+}
+
+.headerBadge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.40);
+    padding: 6px 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 20px;
+}
+
+.headerBadgeDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #00d4aa;
+    box-shadow: 0 0 8px rgba(0, 212, 170, 0.8);
+    flex-shrink: 0;
+}
+
+.closeBtn {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.55);
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+}
+
+.closeBtn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.28);
+    transform: scale(1.08);
+}
+
+/* ── Body ────────────────────────────────────────────────────────────── */
+
+.body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    gap: 0;
+}
+
+/* ── Left panel — Choose Destinations ────────────────────────────────── */
+
+.leftPanel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    padding: 28px 32px 24px;
+    background: #060912;
+    border-right: 1px solid rgba(84, 87, 229, 0.12);
+    overflow: hidden;
+}
+
+.panelLabel {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.20em;
+    text-transform: uppercase;
+    color: rgba(84, 87, 229, 0.85);
+    margin-bottom: 20px;
+    flex-shrink: 0;
+}
+
+/* ── Location card grid ──────────────────────────────────────────────── */
+
+.locationGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 14px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+    padding-right: 4px;
+}
+
+/* Scrollbar */
+.locationGrid::-webkit-scrollbar { width: 4px; }
+.locationGrid::-webkit-scrollbar-track { background: transparent; }
+.locationGrid::-webkit-scrollbar-thumb { background: rgba(84,87,229,0.25); border-radius: 2px; }
+
+/* ── Location card ────────────────────────────────────────────────────── */
+
+.locationCard {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 30px 16px 22px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(84, 87, 229, 0.18);
+    border-radius: 20px;
+    cursor: pointer;
+    text-align: center;
+    width: 100%;
+    font-family: inherit;
+    color: rgba(255, 255, 255, 0.82);
+    transition: all 0.22s ease;
+    position: relative;
+    overflow: hidden;
+    min-height: 150px;
+}
+
+/* Inner glow */
+.locationCard::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+        ellipse at 50% 0%,
+        rgba(84, 87, 229, 0.07) 0%,
+        transparent 65%
+    );
+    pointer-events: none;
+    transition: opacity 0.22s;
+}
+
+.locationCard:hover:not(:disabled):not([data-added]) {
+    background: rgba(84, 87, 229, 0.12);
+    border-color: rgba(84, 87, 229, 0.58);
+    transform: translateY(-5px);
+    box-shadow:
+        0 14px 36px rgba(84, 87, 229, 0.28),
+        0 0 0 1px rgba(84, 87, 229, 0.40);
+    color: #fff;
+}
+
+.locationCard:hover:not(:disabled):not([data-added])::before {
+    opacity: 2;
+}
+
+.locationCard:active:not(:disabled):not([data-added]) {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(84, 87, 229, 0.20);
+}
+
+.locationCard:disabled,
+.locationCard[data-added] {
+    opacity: 0.30;
+    cursor: default;
+    transform: none !important;
+    box-shadow: none !important;
+    border-color: rgba(0, 212, 170, 0.22);
+    background: rgba(0, 212, 170, 0.04);
+}
+
+/* Badge: +/✓ in top-right corner */
+.locationCardBadge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 800;
+    background: rgba(84, 87, 229, 0.18);
+    color: rgba(84, 87, 229, 0.95);
+    border: 1px solid rgba(84, 87, 229, 0.30);
+    transition: all 0.15s;
+}
+
+.locationCard[data-added] .locationCardBadge {
+    background: rgba(0, 212, 170, 0.15);
+    color: #00d4aa;
+    border-color: rgba(0, 212, 170, 0.35);
+    text-shadow: 0 0 8px rgba(0, 212, 170, 0.6);
+}
+
+.locationCardEmoji {
+    font-size: 48px;
+    line-height: 1;
+    filter: drop-shadow(0 3px 12px rgba(84, 87, 229, 0.5));
+}
+
+.locationCardName {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fff;
+    line-height: 1.2;
+}
+
+.locationCardType {
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(84, 87, 229, 0.70);
+    margin-top: -2px;
+}
+
+/* ── Divider ─────────────────────────────────────────────────────────── */
+
+.divider {
+    width: 1px;
+    background: rgba(84, 87, 229, 0.10);
+    flex-shrink: 0;
+}
+
+/* ── Right panel — Your Route ────────────────────────────────────────── */
+
+.rightPanel {
+    display: flex;
+    flex-direction: column;
+    width: 420px;
+    flex-shrink: 0;
+    padding: 28px 28px 24px;
+    background: #070b18;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.routeList {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    padding-right: 4px;
+}
+
+/* Scrollbar */
+.routeList::-webkit-scrollbar { width: 4px; }
+.routeList::-webkit-scrollbar-track { background: transparent; }
+.routeList::-webkit-scrollbar-thumb { background: rgba(84,87,229,0.25); border-radius: 2px; }
+
+/* ── Stop row (index dot + draggable card) ───────────────────────────── */
+
+.stopRow {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    position: relative;
+}
+
+/* Connecting line between stops */
+.stopRow + .stopRow::before {
+    content: '';
+    position: absolute;
+    left: 15px;
+    top: -12px;
+    width: 2px;
+    height: 12px;
+    background: linear-gradient(to bottom, rgba(84, 87, 229, 0.50), rgba(84, 87, 229, 0.12));
+    border-radius: 1px;
+}
+
+.stopIndex {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #1a3aff 0%, #5457e5 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    flex-shrink: 0;
+    margin-top: 8px;
+    box-shadow: 0 0 14px rgba(84, 87, 229, 0.50);
+    position: relative;
+    z-index: 1;
+    letter-spacing: 0.02em;
+}
+
+/* ── Route stop card ─────────────────────────────────────────────────── */
+
+.routeStop {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(84, 87, 229, 0.22);
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.85);
+    flex: 1;
+    cursor: default;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    margin-bottom: 8px;
+}
+
+.routeStop:hover {
+    border-color: rgba(84, 87, 229, 0.42);
+    box-shadow: 0 0 16px rgba(84, 87, 229, 0.12);
+}
+
+/* Active drag overlay card */
+.routeStopDragOverlay {
+    border-color: rgba(84, 87, 229, 0.85);
+    box-shadow:
+        0 0 32px rgba(84, 87, 229, 0.45),
+        0 10px 28px rgba(0, 0, 0, 0.50);
+    cursor: grabbing;
+    opacity: 0.95;
+    background: rgba(84, 87, 229, 0.14);
+}
+
+.dragHandle {
+    font-size: 17px;
+    color: rgba(255, 255, 255, 0.18);
+    cursor: grab;
+    touch-action: none;
+    flex-shrink: 0;
+    user-select: none;
+    line-height: 1;
+    padding: 0 2px;
+    transition: color 0.15s;
+}
+
+.dragHandle:hover {
+    color: rgba(84, 87, 229, 0.85);
+}
+
+.dragHandle:active {
+    cursor: grabbing;
+}
+
+.stopEmoji {
+    font-size: 20px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.stopName {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.removeBtn {
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.18);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+    flex-shrink: 0;
+    transition: color 0.15s;
+    display: flex;
+    align-items: center;
+    font-family: inherit;
+}
+
+.removeBtn:hover {
+    color: rgba(239, 68, 68, 0.90);
+}
+
+/* ── Empty state ─────────────────────────────────────────────────────── */
+
+.emptyState {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    gap: 14px;
+    color: rgba(255, 255, 255, 0.20);
+    font-size: 12px;
+    text-align: center;
+    min-height: 120px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px dashed rgba(84, 87, 229, 0.14);
+    border-radius: 16px;
+    margin-bottom: 16px;
+    padding: 32px;
+}
+
+.emptyIcon {
+    font-size: 36px;
+    opacity: 0.30;
+}
+
+/* ── Footer ──────────────────────────────────────────────────────────── */
+
+.footer {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(84, 87, 229, 0.12);
+    margin-top: 8px;
+    flex-shrink: 0;
+}
+
+.estimate {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.35);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: center;
+}
+
+/* Start Journey button */
+.startBtn {
+    background: linear-gradient(135deg, #1a3aff 0%, #5457e5 100%);
+    color: #fff;
+    border: none;
+    padding: 18px 28px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    transition: all 0.22s ease;
+    white-space: nowrap;
+    font-family: inherit;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+    box-shadow:
+        0 0 28px rgba(84, 87, 229, 0.45),
+        0 6px 20px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Shimmer sweep */
+.startBtn::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -110%;
+    width: 60%;
+    height: 100%;
+    background: linear-gradient(
+        to right,
+        transparent 0%,
+        rgba(255, 255, 255, 0.12) 50%,
+        transparent 100%
+    );
+    transition: left 0.50s ease;
+    pointer-events: none;
+}
+
+.startBtn:hover:not(:disabled)::after { left: 160%; }
+
+.startBtn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow:
+        0 0 50px rgba(84, 87, 229, 0.75),
+        0 8px 28px rgba(0, 0, 0, 0.50),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    background: linear-gradient(135deg, #2848ff 0%, #6467f5 100%);
+}
+
+.startBtn:active:not(:disabled) {
+    transform: translateY(0);
+    box-shadow:
+        0 0 20px rgba(84, 87, 229, 0.35),
+        0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.startBtn:disabled {
+    opacity: 0.22;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}

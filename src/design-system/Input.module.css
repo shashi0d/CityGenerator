@@ -1,0 +1,105 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+/* ── Input Wrapper (for prefix/suffix icons) ───────────────────────── */
+.wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input {
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-3);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-regular);
+  outline: none;
+  transition:
+    border-color var(--transition-fast),
+    background   var(--transition-fast),
+    box-shadow   var(--transition-fast);
+  appearance: none;
+}
+
+.input::placeholder { color: var(--color-text-muted); }
+
+.input:hover:not(:disabled):not(.error) {
+  border-color: var(--color-border-hover);
+  background: var(--color-surface-3);
+}
+
+.input:focus {
+  border-color: var(--color-border-focus);
+  box-shadow: 0 0 0 3px var(--color-accent-subtle);
+  background: var(--color-surface-2);
+}
+
+.input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── Error state ─────────────────────────────────────────────────────── */
+.input.error {
+  border-color: var(--color-error);
+  background: var(--color-error-subtle);
+}
+.input.error:focus { box-shadow: 0 0 0 3px rgba(248,113,113,0.2); }
+
+/* ── With icon prefix ────────────────────────────────────────────────── */
+.hasPrefix .input { padding-left: 32px; }
+.hasSuffix .input { padding-right: 32px; }
+
+.prefix, .suffix {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: 14px;
+}
+.prefix { left: var(--space-3); }
+.suffix { right: var(--space-3); }
+
+/* ── Hint / Error message ────────────────────────────────────────────── */
+.hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: var(--leading-normal);
+}
+.errorMsg {
+  font-size: var(--text-xs);
+  color: var(--color-error);
+}
+
+/* ── Textarea ───────────────────────────────────────────────────────── */
+.textarea {
+  height: auto;
+  min-height: 80px;
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+/* ── Number input: hide spin buttons ───────────────────────────────── */
+.input[type='number']::-webkit-outer-spin-button,
+.input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; }
+.input[type='number'] { -moz-appearance: textfield; }

@@ -1,0 +1,819 @@
+{
+  "generatedAt": "2026-02-14T19:22:45.206Z",
+  "generation": {
+    "grid": {
+      "x": 3,
+      "z": 3
+    },
+    "segments": {
+      "min": 6,
+      "max": 8
+    },
+    "road": {
+      "segmentWidth": 10,
+      "segmentLength": 29.4,
+      "intersectionSize": 42
+    },
+    "sidewalkOffset": 14,
+    "buildingMargin": 8,
+    "buildingFootprint": 18,
+    "laneOffset": 2.5,
+    "density": {
+      "tree": 0.15,
+      "streetLight": 0.25,
+      "trafficLight": 0.6,
+      "sign": 0.04,
+      "clutter": 0.01,
+      "vendor": 0.1,
+      "busStop": 0.3,
+      "bigSign": 2,
+      "vehicle": 0.1,
+      "parkedCar": 0.15,
+      "specialRoad": 0.08
+    },
+    "vehicleWeights": {
+      "car": 0.55,
+      "truck": 0.23,
+      "special": 0.17,
+      "construction": 0.05
+    },
+    "excludeAssets": [
+      "Train",
+      "Train_Carriage",
+      "Tram_1",
+      "Tram_2",
+      "Tram_3",
+      "Tram_4"
+    ]
+  },
+  "assets": [
+    {
+      "id": "Building_1",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_1.fbx"
+    },
+    {
+      "id": "Building_2",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_2.fbx"
+    },
+    {
+      "id": "Building_3",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_3.fbx"
+    },
+    {
+      "id": "Building_4",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_4.fbx"
+    },
+    {
+      "id": "Building_5",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_5.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_5.fbx"
+    },
+    {
+      "id": "Building_6",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_6.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_6.fbx"
+    },
+    {
+      "id": "Building_7",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_7.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_7.fbx"
+    },
+    {
+      "id": "Building_8",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_8.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_8.fbx"
+    },
+    {
+      "id": "Building_9",
+      "type": "building",
+      "role": "building",
+      "category": "Buildings",
+      "path": "assets/Buildings/Building_9.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Buildings/Building_9.fbx"
+    },
+    {
+      "id": "Road_1",
+      "type": "road",
+      "role": "road_straight",
+      "category": "Roads",
+      "path": "assets/Roads/Road_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_1.fbx"
+    },
+    {
+      "id": "Road_2",
+      "type": "road",
+      "role": "road_straight",
+      "category": "Roads",
+      "path": "assets/Roads/Road_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_2.fbx"
+    },
+    {
+      "id": "Road_3",
+      "type": "road",
+      "role": "road_straight",
+      "category": "Roads",
+      "path": "assets/Roads/Road_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_3.fbx"
+    },
+    {
+      "id": "Road_Crossroads_1",
+      "type": "road",
+      "role": "road_crossing",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Crossroads_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Crossroads_1.fbx"
+    },
+    {
+      "id": "Road_Crossroads_2",
+      "type": "road",
+      "role": "road_crossing",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Crossroads_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Crossroads_2.fbx"
+    },
+    {
+      "id": "Road_Crossroads_3",
+      "type": "road",
+      "role": "road_crossing",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Crossroads_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Crossroads_3.fbx"
+    },
+    {
+      "id": "Road_Crossroads_4",
+      "type": "road",
+      "role": "road_crossing",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Crossroads_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Crossroads_4.fbx"
+    },
+    {
+      "id": "Road_Crosswalk",
+      "type": "road",
+      "role": "road_crosswalk",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Crosswalk.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Crosswalk.fbx"
+    },
+    {
+      "id": "Road_Manhole_1",
+      "type": "road",
+      "role": "road_special",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Manhole_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Manhole_1.fbx"
+    },
+    {
+      "id": "Road_Manhole_2",
+      "type": "road",
+      "role": "road_special",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Manhole_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Manhole_2.fbx"
+    },
+    {
+      "id": "Road_Railroad_1",
+      "type": "road",
+      "role": "road_railroad",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Railroad_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Railroad_1.fbx"
+    },
+    {
+      "id": "Road_Railroad_2",
+      "type": "road",
+      "role": "road_railroad",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Railroad_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Railroad_2.fbx"
+    },
+    {
+      "id": "Road_Roadworks",
+      "type": "road",
+      "role": "road_special",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Roadworks.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Roadworks.fbx"
+    },
+    {
+      "id": "Road_Stopline_1",
+      "type": "road",
+      "role": "road_crosswalk",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Stopline_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Stopline_1.fbx"
+    },
+    {
+      "id": "Road_Stopline_2",
+      "type": "road",
+      "role": "road_crosswalk",
+      "category": "Roads",
+      "path": "assets/Roads/Road_Stopline_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Roads/Road_Stopline_2.fbx"
+    },
+    {
+      "id": "Barrier_1",
+      "type": "prop",
+      "role": "barrier",
+      "category": "Props",
+      "path": "assets/Props/Barrier_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Barrier_1.fbx"
+    },
+    {
+      "id": "Barrier_2",
+      "type": "prop",
+      "role": "barrier",
+      "category": "Props",
+      "path": "assets/Props/Barrier_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Barrier_2.fbx"
+    },
+    {
+      "id": "Big_Road_Sing_1",
+      "type": "prop",
+      "role": "big_sign",
+      "category": "Props",
+      "path": "assets/Props/Big_Road_Sing_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Big_Road_Sing_1.fbx"
+    },
+    {
+      "id": "Big_Road_Sing_2",
+      "type": "prop",
+      "role": "big_sign",
+      "category": "Props",
+      "path": "assets/Props/Big_Road_Sing_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Big_Road_Sing_2.fbx"
+    },
+    {
+      "id": "Box_1",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Box_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Box_1.fbx"
+    },
+    {
+      "id": "Box_2",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Box_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Box_2.fbx"
+    },
+    {
+      "id": "Box_3",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Box_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Box_3.fbx"
+    },
+    {
+      "id": "Box_4",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Box_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Box_4.fbx"
+    },
+    {
+      "id": "Bus_Stop",
+      "type": "prop",
+      "role": "shelter",
+      "category": "Props",
+      "path": "assets/Props/Bus_Stop.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Bus_Stop.fbx"
+    },
+    {
+      "id": "Cone",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Cone.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Cone.fbx"
+    },
+    {
+      "id": "Fence",
+      "type": "prop",
+      "role": "barrier",
+      "category": "Props",
+      "path": "assets/Props/Fence.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Fence.fbx"
+    },
+    {
+      "id": "Fuel_Barrel",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Fuel_Barrel.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Fuel_Barrel.fbx"
+    },
+    {
+      "id": "Hot_Dog",
+      "type": "prop",
+      "role": "vendor",
+      "category": "Props",
+      "path": "assets/Props/Hot_Dog.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Hot_Dog.fbx"
+    },
+    {
+      "id": "Hydrant",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Hydrant.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Hydrant.fbx"
+    },
+    {
+      "id": "Light",
+      "type": "prop",
+      "role": "street_light",
+      "category": "Props",
+      "path": "assets/Props/Light.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Light.fbx"
+    },
+    {
+      "id": "Newspaper_Stand",
+      "type": "prop",
+      "role": "vendor",
+      "category": "Props",
+      "path": "assets/Props/Newspaper_Stand.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Newspaper_Stand.fbx"
+    },
+    {
+      "id": "Road_Barrier",
+      "type": "prop",
+      "role": "barrier",
+      "category": "Props",
+      "path": "assets/Props/Road_Barrier.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Barrier.fbx"
+    },
+    {
+      "id": "Road_Sign_1",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_1.fbx"
+    },
+    {
+      "id": "Road_Sign_2",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_2.fbx"
+    },
+    {
+      "id": "Road_Sign_3",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_3.fbx"
+    },
+    {
+      "id": "Road_Sign_4",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_4.fbx"
+    },
+    {
+      "id": "Road_Sign_5",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_5.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_5.fbx"
+    },
+    {
+      "id": "Road_Sign_6",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_6.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_6.fbx"
+    },
+    {
+      "id": "Road_Sign_7",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Sign_7.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Sign_7.fbx"
+    },
+    {
+      "id": "Road_Work_Sign_1",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Work_Sign_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Work_Sign_1.fbx"
+    },
+    {
+      "id": "Road_Work_Sign_2",
+      "type": "prop",
+      "role": "sign",
+      "category": "Props",
+      "path": "assets/Props/Road_Work_Sign_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Road_Work_Sign_2.fbx"
+    },
+    {
+      "id": "Traffic_Light_1",
+      "type": "prop",
+      "role": "traffic_light",
+      "category": "Props",
+      "path": "assets/Props/Traffic_Light_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Traffic_Light_1.fbx"
+    },
+    {
+      "id": "Traffic_Light_2",
+      "type": "prop",
+      "role": "traffic_light",
+      "category": "Props",
+      "path": "assets/Props/Traffic_Light_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Traffic_Light_2.fbx"
+    },
+    {
+      "id": "Tram_Stop_1",
+      "type": "prop",
+      "role": "shelter",
+      "category": "Props",
+      "path": "assets/Props/Tram_Stop_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Tram_Stop_1.fbx"
+    },
+    {
+      "id": "Tram_Stop_2",
+      "type": "prop",
+      "role": "shelter",
+      "category": "Props",
+      "path": "assets/Props/Tram_Stop_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Tram_Stop_2.fbx"
+    },
+    {
+      "id": "Trash_Bag_1",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Trash_Bag_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Trash_Bag_1.fbx"
+    },
+    {
+      "id": "Trash_Bag_2",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Trash_Bag_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Trash_Bag_2.fbx"
+    },
+    {
+      "id": "Trash_Bag_3",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Trash_Bag_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Trash_Bag_3.fbx"
+    },
+    {
+      "id": "Trash_Big",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Trash_Big.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Trash_Big.fbx"
+    },
+    {
+      "id": "Trash_Small",
+      "type": "prop",
+      "role": "clutter",
+      "category": "Props",
+      "path": "assets/Props/Trash_Small.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Trash_Small.fbx"
+    },
+    {
+      "id": "Tree_1",
+      "type": "prop",
+      "role": "tree",
+      "category": "Props",
+      "path": "assets/Props/Tree_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Tree_1.fbx"
+    },
+    {
+      "id": "Tree_2",
+      "type": "prop",
+      "role": "tree",
+      "category": "Props",
+      "path": "assets/Props/Tree_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Props/Tree_2.fbx"
+    },
+    {
+      "id": "Ambulance",
+      "type": "vehicle",
+      "role": "emergency",
+      "category": "Vehicles",
+      "path": "assets/Ambulance.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Ambulance.fbx"
+    },
+    {
+      "id": "Bulldozer",
+      "type": "vehicle",
+      "role": "construction",
+      "category": "Vehicles",
+      "path": "assets/Bulldozer.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Bulldozer.fbx"
+    },
+    {
+      "id": "Bus_1",
+      "type": "vehicle",
+      "role": "bus",
+      "category": "Vehicles",
+      "path": "assets/Bus_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Bus_1.fbx"
+    },
+    {
+      "id": "Bus_2",
+      "type": "vehicle",
+      "role": "bus",
+      "category": "Vehicles",
+      "path": "assets/Bus_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Bus_2.fbx"
+    },
+    {
+      "id": "Bus_3",
+      "type": "vehicle",
+      "role": "bus",
+      "category": "Vehicles",
+      "path": "assets/Bus_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Bus_3.fbx"
+    },
+    {
+      "id": "Car_1_1",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_1_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_1_1.fbx"
+    },
+    {
+      "id": "Car_1_2",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_1_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_1_2.fbx"
+    },
+    {
+      "id": "Car_1_3",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_1_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_1_3.fbx"
+    },
+    {
+      "id": "Car_2_1",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_2_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_2_1.fbx"
+    },
+    {
+      "id": "Car_2_2",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_2_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_2_2.fbx"
+    },
+    {
+      "id": "Car_2_3",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_2_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_2_3.fbx"
+    },
+    {
+      "id": "Car_3_1",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_3_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_3_1.fbx"
+    },
+    {
+      "id": "Car_3_2",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_3_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_3_2.fbx"
+    },
+    {
+      "id": "Car_3_3",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Car_3_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Car_3_3.fbx"
+    },
+    {
+      "id": "Excavator",
+      "type": "vehicle",
+      "role": "construction",
+      "category": "Vehicles",
+      "path": "assets/Excavator.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Excavator.fbx"
+    },
+    {
+      "id": "Fire_Truck",
+      "type": "vehicle",
+      "role": "emergency",
+      "category": "Vehicles",
+      "path": "assets/Fire_Truck.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Fire_Truck.fbx"
+    },
+    {
+      "id": "Gas_Truck",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Gas_Truck.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Gas_Truck.fbx"
+    },
+    {
+      "id": "Main_Truck_1",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Main_Truck_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Main_Truck_1.fbx"
+    },
+    {
+      "id": "Main_Truck_2",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Main_Truck_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Main_Truck_2.fbx"
+    },
+    {
+      "id": "Main_Truck_3",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Main_Truck_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Main_Truck_3.fbx"
+    },
+    {
+      "id": "Main_Truck_4",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Main_Truck_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Main_Truck_4.fbx"
+    },
+    {
+      "id": "Pickup_1",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Pickup_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Pickup_1.fbx"
+    },
+    {
+      "id": "Pickup_2",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Pickup_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Pickup_2.fbx"
+    },
+    {
+      "id": "Pickup_3",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Pickup_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Pickup_3.fbx"
+    },
+    {
+      "id": "Police",
+      "type": "vehicle",
+      "role": "emergency",
+      "category": "Vehicles",
+      "path": "assets/Police.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Police.fbx"
+    },
+    {
+      "id": "Taxi",
+      "type": "vehicle",
+      "role": "car",
+      "category": "Vehicles",
+      "path": "assets/Taxi.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Taxi.fbx"
+    },
+    {
+      "id": "Train",
+      "type": "vehicle",
+      "role": "train",
+      "category": "Vehicles",
+      "path": "assets/Train.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Train.fbx"
+    },
+    {
+      "id": "Train_Carriage",
+      "type": "vehicle",
+      "role": "train",
+      "category": "Vehicles",
+      "path": "assets/Train_Carriage.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Train_Carriage.fbx"
+    },
+    {
+      "id": "Tram_1",
+      "type": "vehicle",
+      "role": "tram",
+      "category": "Vehicles",
+      "path": "assets/Tram_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Tram_1.fbx"
+    },
+    {
+      "id": "Tram_2",
+      "type": "vehicle",
+      "role": "tram",
+      "category": "Vehicles",
+      "path": "assets/Tram_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Tram_2.fbx"
+    },
+    {
+      "id": "Tram_3",
+      "type": "vehicle",
+      "role": "tram",
+      "category": "Vehicles",
+      "path": "assets/Tram_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Tram_3.fbx"
+    },
+    {
+      "id": "Tram_4",
+      "type": "vehicle",
+      "role": "tram",
+      "category": "Vehicles",
+      "path": "assets/Tram_4.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Tram_4.fbx"
+    },
+    {
+      "id": "Truck_1",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Truck_1.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Truck_1.fbx"
+    },
+    {
+      "id": "Truck_2",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Truck_2.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Truck_2.fbx"
+    },
+    {
+      "id": "Truck_3",
+      "type": "vehicle",
+      "role": "truck",
+      "category": "Vehicles",
+      "path": "assets/Truck_3.fbx",
+      "absPath": "D:/City/CityGenerator/public/assets/Truck_3.fbx"
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  color: var(--color-text-secondary);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+.value {
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  color: var(--color-text-accent);
+  background: var(--color-accent-subtle);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  min-width: 36px;
+  text-align: center;
+}
+
+.track {
+  position: relative;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-3);
+  cursor: pointer;
+}
+
+.fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-hover));
+  transition: width var(--transition-fast);
+  pointer-events: none;
+}
+
+/* Native range input — styled via pseudo-elements */
+.range {
+  position: absolute;
+  inset: -10px 0;
+  width: 100%;
+  height: calc(100% + 20px);
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* Visible thumb overlay */
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.5), 0 0 0 2px var(--color-accent);
+  transform: translate(-50%, -50%);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  pointer-events: none;
+}
+
+.track:hover .thumb,
+.range:focus ~ .thumb {
+  transform: translate(-50%, -50%) scale(1.25);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5), 0 0 0 2px var(--color-accent), var(--shadow-glow-sm);
+}

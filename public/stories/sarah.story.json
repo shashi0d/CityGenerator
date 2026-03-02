@@ -1,0 +1,151 @@
+{
+  "meta": {
+    "id": "sarah-av-story",
+    "title": "A Day with Sarah",
+    "version": "3.2",
+    "author": "internal",
+    "createdAt": "2026-02-28T00:00:00.000Z",
+    "modes": ["3d"]
+  },
+
+  "assets": {
+    "characters": [
+      {
+        "id": "sarah",
+        "label": "Sarah",
+        "model": "character",
+        "startPosition": { "x": 0, "y": 0, "z": 0 }
+      }
+    ],
+    "vehicles": [
+      {
+        "id": "av-pod",
+        "label": "Autonomous Vehicle Pod",
+        "type": "procedural",
+        "variant": "capsule",
+        "screens": [
+          { "id": "screen-front", "label": "AV Display", "uiComponent": "display", "wall": "front" }
+        ]
+      }
+    ]
+  },
+
+  "nodes": [
+
+    {
+      "id": "n1-arrive",
+      "type": "SCENE_OPEN",
+      "label": "AV Arrives",
+      "duration": 3,
+      "next": null,
+      "transition": { "in": "fade", "out": "dissolve" },
+      "camera": {
+        "type": "cinematic",
+        "fov": 55
+      },
+      "overlays": [
+        {
+          "text": "Sarah's city. Her ride.",
+          "triggerAt": 0.5,
+          "duration": 2.5,
+          "position": "bottom",
+          "style": "caption"
+        }
+      ]
+    },
+
+    {
+      "id": "n2-boarding",
+      "type": "CHARACTER_MOVE",
+      "label": "Sarah Boards",
+      "character": "sarah",
+      "action": "walk",
+      "duration": 6,
+      "next": null,
+      "camera": {
+        "type": "cinematic",
+        "fov": 52
+      },
+      "overlays": [
+        {
+          "text": "Her ride arrives right on time.",
+          "triggerAt": 0.5,
+          "duration": 3,
+          "position": "bottom",
+          "style": "caption"
+        }
+      ]
+    },
+
+    {
+      "id": "n3-screen",
+      "type": "INTERACTIVE",
+      "label": "Inside the AV",
+      "next": null,
+      "camera": {
+        "type": "interior",
+        "fov": 80
+      },
+      "overlays": [
+        {
+          "text": "One ride. Every need.",
+          "triggerAt": 1,
+          "duration": 3,
+          "position": "top",
+          "style": "subtitle"
+        }
+      ]
+    },
+
+    {
+      "id": "n4-route-scheduler",
+      "type": "ZOOM_TO_UI",
+      "label": "Plan Your Route",
+      "uiComponent": "route-scheduler",
+      "next": null
+    },
+
+    {
+      "id": "n5-driving",
+      "type": "INTERACTIVE",
+      "label": "En Route",
+      "next": null,
+      "camera": {
+        "type": "chase",
+        "target": "av-pod",
+        "distance": 15,
+        "height": 7,
+        "fov": 62
+      }
+    },
+
+    {
+      "id": "n6-end",
+      "type": "SCENE_END",
+      "label": "Journey Complete",
+      "duration": 4,
+      "next": null,
+      "camera": {
+        "type": "pull_back"
+      },
+      "overlays": [
+        {
+          "text": "Sarah's day, reimagined.",
+          "triggerAt": 1,
+          "duration": 3,
+          "position": "center",
+          "style": "title"
+        }
+      ]
+    }
+
+  ],
+
+  "edges": [
+    { "from": "n1-arrive",          "to": "n2-boarding"        },
+    { "from": "n2-boarding",        "to": "n3-screen"          },
+    { "from": "n3-screen",          "to": "n4-route-scheduler" },
+    { "from": "n4-route-scheduler", "to": "n5-driving"         },
+    { "from": "n5-driving",         "to": "n6-end"             }
+  ]
+}

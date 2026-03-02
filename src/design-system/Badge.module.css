@@ -1,0 +1,39 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ── Variants ────────────────────────────────────────────────────────── */
+.default  { background: var(--color-surface-3); color: var(--color-text-secondary); border-color: var(--color-border); }
+.accent   { background: var(--color-accent-subtle); color: var(--color-text-accent); border-color: var(--color-accent-glow); }
+.success  { background: var(--color-success-subtle); color: var(--color-success); border-color: rgba(22,163,74,0.2); }
+.warning  { background: var(--color-warning-subtle); color: var(--color-warning); border-color: rgba(194,120,3,0.2); }
+.error    { background: var(--color-error-subtle);   color: var(--color-error);   border-color: rgba(220,38,38,0.2); }
+.info     { background: var(--color-info-subtle);    color: var(--color-info);    border-color: rgba(37,99,235,0.2); }
+
+/* ── Node type badges — dark text for light mode contrast ───────────── */
+.node-SCENE_OPEN     { background: rgba(84,87,229,0.10);  color: #4345CC; border-color: rgba(84,87,229,0.20); }
+.node-CHARACTER_MOVE { background: rgba(22,163,74,0.10);  color: #15803D; border-color: rgba(22,163,74,0.22); }
+.node-VEHICLE_ENTER  { background: rgba(37,99,235,0.10);  color: #1D4ED8; border-color: rgba(37,99,235,0.22); }
+.node-ZOOM_TO_UI     { background: rgba(194,120,3,0.10);  color: #A16207; border-color: rgba(194,120,3,0.22); }
+.node-INTERACTIVE    { background: rgba(219,39,119,0.10); color: #BE185D; border-color: rgba(219,39,119,0.22); }
+.node-BRANCH         { background: rgba(124,58,237,0.10); color: #6D28D9; border-color: rgba(124,58,237,0.22); }
+.node-WAIT           { background: rgba(100,116,139,0.10);color: #475569; border-color: rgba(100,116,139,0.22); }
+.node-SCENE_END      { background: rgba(220,38,38,0.10);  color: #B91C1C; border-color: rgba(220,38,38,0.22); }

@@ -1,0 +1,71 @@
+.tabs { display: flex; flex-direction: column; }
+
+/* ── Tab list ─────────────────────────────────────────────────────────── */
+.list {
+  display: flex;
+  gap: 2px;
+  padding: var(--space-1);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-md);
+  position: relative;
+}
+
+/* ── Individual tab ──────────────────────────────────────────────────── */
+.tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 6px var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  transition:
+    color       var(--transition-fast),
+    background  var(--transition-fast);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tab:hover:not(.active) {
+  color: var(--color-text-secondary);
+  background: var(--color-surface-3);
+}
+
+.tab.active {
+  background: var(--color-surface-4);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── Tab panel ───────────────────────────────────────────────────────── */
+.panel {
+  animation: fadeUp var(--duration-fast) var(--ease-enter) both;
+}
+
+/* ── Underline variant ───────────────────────────────────────────────── */
+.underline .list {
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 0;
+  gap: 0;
+}
+.underline .tab {
+  border-radius: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.underline .tab.active {
+  background: transparent;
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text-primary);
+  box-shadow: none;
+}
