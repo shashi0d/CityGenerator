@@ -15,43 +15,43 @@ export class CameraController {
     /** @param {THREE.PerspectiveCamera} camera */
     constructor(camera) {
         this.camera = camera;
-        this.mode   = 'aerial';
+        this.mode = 'aerial';
 
         /* ── Target state (lerp destination) ─────────────────────────── */
-        this._tPos    = new THREE.Vector3(0, 120, 150);
-        this._tLookAt = new THREE.Vector3(0,   0,   0);
-        this._tFov    = 60;
+        this._tPos = new THREE.Vector3(0, 120, 150);
+        this._tLookAt = new THREE.Vector3(0, 0, 0);
+        this._tFov = 60;
 
         /* ── Current state (what's actually set on the camera) ────────── */
-        this._cPos    = new THREE.Vector3(0, 120, 150);
-        this._cLookAt = new THREE.Vector3(0,   0,   0);
+        this._cPos = new THREE.Vector3(0, 120, 150);
+        this._cLookAt = new THREE.Vector3(0, 0, 0);
 
         /* ── Lerp alpha (fraction per 60-fps-equivalent frame) ─────────── */
         this._alpha = 0.04;
 
         /* ── Orbit ──────────────────────────────────────────────────────── */
-        this._orbiting     = false;
-        this._orbitAngle   = 0;
-        this._orbitSpeed   = 0.004;
-        this._orbitRadius  = 150;
-        this._orbitHeight  = 90;
-        this._orbitCenter  = new THREE.Vector3(0, 0, 0);
+        this._orbiting = false;
+        this._orbitAngle = 0;
+        this._orbitSpeed = 0.004;
+        this._orbitRadius = 150;
+        this._orbitHeight = 90;
+        this._orbitCenter = new THREE.Vector3(0, 0, 0);
 
         /* ── Chase / interior-follow target ─────────────────────────────── */
-        this._chaseTarget   = null;   // THREE.Object3D
-        this._chaseDist     = 15;
-        this._chaseHeight   = 7;
+        this._chaseTarget = null;   // THREE.Object3D
+        this._chaseDist = 15;
+        this._chaseHeight = 7;
 
         /* ── Pull-back accumulator ──────────────────────────────────────── */
-        this._pullVelocity  = new THREE.Vector3(0, 5, 3);
+        this._pullVelocity = new THREE.Vector3(0, 5, 3);
 
         /* ── Zoom-to-screen completion ──────────────────────────────────── */
-        this._zoomTarget    = null;   // THREE.Vector3 — world pos of screen
-        this._onZoomDone    = null;   // callback fired once camera is close enough
+        this._zoomTarget = null;   // THREE.Vector3 — world pos of screen
+        this._onZoomDone = null;   // callback fired once camera is close enough
         this._zoomDoneFired = false;
 
         /* ── Interior look-around (first-person pointer drag) ──────────── */
-        this._lookYaw   = 0;
+        this._lookYaw = 0;
         this._lookPitch = 0;
 
         /* ── Reusable temp vectors ──────────────────────────────────────── */
@@ -63,11 +63,11 @@ export class CameraController {
     ───────────────────────────────────────────────────────────────────── */
 
     aerial(cfg = {}) {
-        this.mode            = 'aerial';
-        this._orbiting       = cfg.orbit === true; // default OFF
-        this._orbitSpeed     = cfg.orbitSpeed  || 0.015;
-        this._orbitRadius    = cfg.distance    || 160;
-        this._orbitHeight    = cfg.height      || 120;
+        this.mode = 'aerial';
+        this._orbiting = cfg.orbit === true; // default OFF
+        this._orbitSpeed = cfg.orbitSpeed || 0.015;
+        this._orbitRadius = cfg.distance || 160;
+        this._orbitHeight = cfg.height || 120;
         if (cfg.orbitCenter) this._orbitCenter.copy(cfg.orbitCenter);
         if (cfg.fov !== undefined) this._tFov = cfg.fov;
         this._alpha = 0.025;
@@ -83,22 +83,22 @@ export class CameraController {
     }
 
     chase(target, cfg = {}) {
-        this.mode          = 'chase';
-        this._orbiting     = false;
-        this._chaseTarget  = target;
-        this._chaseDist    = cfg.distance || 15;
-        this._chaseHeight  = cfg.height   || 7;
+        this.mode = 'chase';
+        this._orbiting = false;
+        this._chaseTarget = target;
+        this._chaseDist = cfg.distance || 15;
+        this._chaseHeight = cfg.height || 7;
         if (cfg.fov !== undefined) this._tFov = cfg.fov;
-        this._alpha        = 0.06;
+        this._alpha = 0.06;
     }
 
     cinematic(pos, lookAt, cfg = {}) {
-        this.mode      = 'cinematic';
+        this.mode = 'cinematic';
         this._orbiting = false;
         this._tPos.set(pos.x, pos.y, pos.z);
         this._tLookAt.set(lookAt.x, lookAt.y, lookAt.z);
         if (cfg.fov !== undefined) this._tFov = cfg.fov;
-        this._alpha    = 0.03;
+        this._alpha = 0.03;
     }
 
     /**
@@ -106,14 +106,14 @@ export class CameraController {
      * @param {THREE.Vector3} podPos
      */
     interior(podPos, cfg = {}) {
-        this.mode      = 'interior';
+        this.mode = 'interior';
         this._orbiting = false;
-        this._lookYaw   = 0;
+        this._lookYaw = 0;
         this._lookPitch = 0;
         /* Sit inside the pod, looking toward the front screen (−Z from pod center) */
-        this._tPos.set(podPos.x,    podPos.y + 1.7,  podPos.z + 0.6);
-        this._tLookAt.set(podPos.x, podPos.y + 1.5,  podPos.z - 2.5);
-        this._tFov  = cfg.fov || 80;
+        this._tPos.set(podPos.x, podPos.y + 1.7, podPos.z + 0.6);
+        this._tLookAt.set(podPos.x, podPos.y + 1.5, podPos.z - 2.5);
+        this._tFov = cfg.fov || 80;
         this._alpha = 0.06;  // faster snap into interior
     }
 
@@ -135,17 +135,17 @@ export class CameraController {
      * @param {THREE.Object3D} podMesh
      */
     interiorFollow(podMesh, cfg = {}) {
-        this.mode         = 'interior_follow';
-        this._orbiting    = false;
+        this.mode = 'interior_follow';
+        this._orbiting = false;
         this._chaseTarget = podMesh;
-        this._tFov        = cfg.fov || 80;
-        this._alpha       = 0.05;
+        this._tFov = cfg.fov || 80;
+        this._alpha = 0.05;
     }
 
     pullBack() {
-        this.mode      = 'pull_back';
+        this.mode = 'pull_back';
         this._orbiting = false;
-        this._alpha    = 0.02;
+        this._alpha = 0.02;
     }
 
     /**
@@ -155,30 +155,30 @@ export class CameraController {
      * @param {{ fov?: number, onDone?: Function }} cfg
      */
     zoomToTarget(worldPos, cfg = {}) {
-        this.mode           = 'zoom_to_target';
-        this._orbiting      = false;
-        this._zoomTarget    = worldPos.clone();
-        this._onZoomDone    = cfg.onDone ?? null;
+        this.mode = 'zoom_to_target';
+        this._orbiting = false;
+        this._zoomTarget = worldPos.clone();
+        this._onZoomDone = cfg.onDone ?? null;
         this._zoomDoneFired = false;
         /* Position camera just in front of the screen, looking straight at it */
-        this._tPos.set(worldPos.x,     worldPos.y + 0.1, worldPos.z + 2.2);
-        this._tLookAt.set(worldPos.x,  worldPos.y,       worldPos.z);
-        this._tFov     = cfg.fov || 32;
-        this._alpha    = 0.04;
+        this._tPos.set(worldPos.x, worldPos.y + 0.1, worldPos.z + 2.2);
+        this._tLookAt.set(worldPos.x, worldPos.y, worldPos.z);
+        this._tFov = cfg.fov || 32;
+        this._alpha = 0.04;
     }
 
     locked(pos, lookAt, cfg = {}) {
-        this.mode      = 'locked';
+        this.mode = 'locked';
         this._orbiting = false;
         this._tPos.set(pos.x, pos.y, pos.z);
         this._tLookAt.set(lookAt.x, lookAt.y, lookAt.z);
         if (cfg.fov !== undefined) this._tFov = cfg.fov;
-        this._alpha    = 0.06;
+        this._alpha = 0.06;
     }
 
     /** Instant snap — used for 'cut' transitions. */
     snap(pos, lookAt, fov = 60) {
-        this._cPos.set(pos.x,    pos.y,    pos.z);
+        this._cPos.set(pos.x, pos.y, pos.z);
         this._tPos.copy(this._cPos);
         this._cLookAt.set(lookAt.x, lookAt.y, lookAt.z);
         this._tLookAt.copy(this._cLookAt);
@@ -213,7 +213,7 @@ export class CameraController {
 
         /* ── Chase — follow any mesh with userData.direction ─────────── */
         if (this.mode === 'chase' && this._chaseTarget) {
-            const t   = this._chaseTarget;
+            const t = this._chaseTarget;
             const dir = t.userData?.direction ?? this._v3.set(0, 0, -1);
             this._tPos.set(
                 t.position.x - dir.x * this._chaseDist,
@@ -223,23 +223,22 @@ export class CameraController {
             this._tLookAt.set(t.position.x, t.position.y + 1.2, t.position.z);
         }
 
-        /* ── Interior follow — inside pod as it drives ────────────────── */
+        /* ── Interior follow — locked to pod seat, zero lerp lag ──────── */
         if (this.mode === 'interior_follow' && this._chaseTarget) {
-            const pod   = this._chaseTarget;
-            const angle = pod.rotation.y;
-            const fwdX  = -Math.sin(angle);
-            const fwdZ  = -Math.cos(angle);
-            /* Camera sits just behind pod center at head height, looking forward */
-            this._tPos.set(
-                pod.position.x - fwdX * 0.4,
-                pod.position.y + 1.7,
-                pod.position.z - fwdZ * 0.4,
-            );
-            this._tLookAt.set(
-                pod.position.x + fwdX * 3,
-                pod.position.y + 1.4,
-                pod.position.z + fwdZ * 3,
-            );
+            const pod = this._chaseTarget;
+
+            const camLocal = new THREE.Vector3(0, 1.70, 0.60);
+            const lookLocal = new THREE.Vector3(0, 1.50, -2.50);
+
+            pod.localToWorld(camLocal);
+            pod.localToWorld(lookLocal);
+
+            /* Assign both current AND target to bypass lerp — the camera is
+               physically locked inside the moving pod, no positional drift. */
+            this._cPos.copy(camLocal);
+            this._tPos.copy(camLocal);
+            this._cLookAt.copy(lookLocal);
+            this._tLookAt.copy(lookLocal);
         }
 
         /* ── Pull-back — drift upward + backward ──────────────────────── */
@@ -284,7 +283,7 @@ export class CameraController {
             !this._zoomDoneFired
         ) {
             const distToTarget = this._cPos.distanceTo(this._tPos);
-            const fovClose     = Math.abs(this.camera.fov - this._tFov) < 2;
+            const fovClose = Math.abs(this.camera.fov - this._tFov) < 2;
             if (distToTarget < 1.5 && fovClose) {
                 this._zoomDoneFired = true;
                 this._onZoomDone();

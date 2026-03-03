@@ -23,20 +23,25 @@ export class AVController {
      * @param {THREE.Group} mesh
      * @param {import('../logic/RoadGraph.js').RoadGraph} roadGraph
      * @param {import('../city/CityMap.js').CityMap} cityMap
+     * @param {Array} cityItems  All city generator items (to find vehicles)
      */
-    constructor(mesh, roadGraph, cityMap) {
-        this.mesh      = mesh;
+    constructor(mesh, roadGraph, cityMap, cityItems = []) {
+        this.mesh = mesh;
         this.roadGraph = roadGraph;
-        this.cityMap   = cityMap;
+        this.cityMap = cityMap;
 
-        this._waypoints   = [];   // [{x,z}] full path
-        this._wpIndex     = 0;
-        this._progress    = 0;    // 0..1 between current and next waypoint
-        this._driving     = false;
+        /* Keep a list of all vehicles in the city to act as obstacles */
+        this._obstacles = cityItems.filter(item => item.type === 'vehicle' && item.assetId !== 'av-pod');
+
+        this._waypoints = [];   // [{x,z}] full path
+        this._wpIndex = 0;
+        this._progress = 0;    // 0..1 between current and next waypoint
+        this._driving = false;
         this._stopMarkers = [];   // [{ locationId, waypointIndex }]
-        this._cb          = {};   // callbacks
+        this._cb = {};   // callbacks
 
-        this._wheelAngle  = 0;    // for wheel spin animation
+        this._wheelAngle = 0;    // for wheel spin animation
+        this._dodgeOffset = 0;   // current lateral offset from the path
     }
 
     /* ─────────────────────────────────────────────────────────────────
@@ -51,12 +56,12 @@ export class AVController {
     _bfs(fromNodeId, toNodeId) {
         if (fromNodeId === toNodeId) return [fromNodeId];
 
-        const queue   = [[fromNodeId]];
+        const queue = [[fromNodeId]];
         const visited = new Set([fromNodeId]);
 
         while (queue.length) {
             const path = queue.shift();
-            const cur  = path[path.length - 1];
+            const cur = path[path.length - 1];
             const node = this.roadGraph.nodes.get(cur);
             if (!node) continue;
 
@@ -81,8 +86,8 @@ export class AVController {
         const wps = [];
         for (let i = 0; i < nodePath.length - 1; i++) {
             const fromId = nodePath[i];
-            const toId   = nodePath[i + 1];
-            const edge   = this.roadGraph.edges.find(
+            const toId = nodePath[i + 1];
+            const edge = this.roadGraph.edges.find(
                 e => e.from === fromId && e.to === toId
             );
             if (!edge) continue;
@@ -115,7 +120,7 @@ export class AVController {
         }
 
         /* Build a full waypoint path: current position → stop1 → stop2 → ... */
-        this._waypoints  = [];
+        this._waypoints = [];
         this._stopMarkers = [];
 
         /* Current position: find nearest node to AV mesh position */
@@ -154,17 +159,17 @@ export class AVController {
         const first = this._waypoints[0];
         this.mesh.position.set(first.x, 0, first.z);
 
-        this._wpIndex  = 0;
+        this._wpIndex = 0;
         this._progress = 0;
-        this._driving  = true;
+        this._driving = true;
 
         callbacks.onDepartStop?.(locationIds[0]);
     }
 
     /** Stop driving (e.g. when kiosk interaction starts). */
-    pause()  { this._driving = false; }
+    pause() { this._driving = false; }
     /** Resume after pause. */
-    resume() { this._driving = true;  }
+    resume() { this._driving = true; }
 
     /** World position of the AV mesh. */
     get position() { return this.mesh.position; }
@@ -181,21 +186,21 @@ export class AVController {
             return;
         }
 
-        const from    = this._waypoints[this._wpIndex];
-        const to      = this._waypoints[this._wpIndex + 1];
-        const dx      = to.x - from.x;
-        const dz      = to.z - from.z;
-        const segLen  = Math.sqrt(dx * dx + dz * dz);
+        const from = this._waypoints[this._wpIndex];
+        const to = this._waypoints[this._wpIndex + 1];
+        const dx = to.x - from.x;
+        const dz = to.z - from.z;
+        const segLen = Math.sqrt(dx * dx + dz * dz);
 
         if (segLen < 0.001) { this._wpIndex++; return; }
 
         this._progress += (AV_SPEED * delta) / segLen;
 
+        /* Check if we arrived at a named stop */
         if (this._progress >= 1) {
             this._progress = 0;
             this._wpIndex++;
 
-            /* Check if we arrived at a named stop */
             for (const marker of this._stopMarkers) {
                 if (marker.waypointIndex === this._wpIndex) {
                     this._cb.onArriveStop?.(marker.locationId);
@@ -204,23 +209,66 @@ export class AVController {
             return;
         }
 
-        /* Interpolate position */
+        /* ── Dodge Logic ── */
+        // Calculate forward and right vectors for the current road segment
+        const fwdX = dx / segLen;
+        const fwdZ = dz / segLen;
+        // Right vector is perpendicular (+X goes to -Z, +Z goes to +X)
+        const rightX = fwdZ;
+        const rightZ = -fwdX;
+
+        // Mathematical center of the lane for the AV's current progress
+        const basePathX = from.x + dx * this._progress;
+        const basePathZ = from.z + dz * this._progress;
+
+        let targetDodge = 0;
+
+        // Check if there's a vehicle blocking the path
+        if (this._obstacles) {
+            for (const obs of this._obstacles) {
+                // Vector from AV to obstacle
+                const ox = obs.x - basePathX;
+                const oz = obs.z - basePathZ;
+
+                // Project onto AV's forward and right vectors
+                const distFwd = ox * fwdX + oz * fwdZ;
+                const distRight = ox * rightX + oz * rightZ;
+
+                // If obstacle is ahead (0 to 35 units) and in our lane (lateral dist < 4)
+                if (distFwd > 0 && distFwd < 35 && Math.abs(distRight) < 4) {
+                    // It's blocking us. Smoothly shift to the adjacent lane.
+                    // If it's slightly right, dodge left. Otherwise dodge right.
+                    targetDodge = distRight >= 0 ? -6.5 : 6.5;
+                    break; // Just dodge the first one we find
+                }
+            }
+        }
+
+        // Smoothly interpolate current dodge offset towards the target
+        // A factor of 2.5 takes ~0.5s to change lanes
+        const dodgeVel = (targetDodge - this._dodgeOffset) * 2.5;
+        this._dodgeOffset += dodgeVel * delta;
+
+        /* Interpolate position including the lateral dodge offset */
         this.mesh.position.set(
-            from.x + dx * this._progress,
+            basePathX + rightX * this._dodgeOffset,
             0,
-            from.z + dz * this._progress,
+            basePathZ + rightZ * this._dodgeOffset,
         );
 
-        /* Face direction of travel — also store on userData for chase camera */
-        if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
-            this.mesh.rotation.y = Math.atan2(dx, dz);
-            const len = Math.sqrt(dx * dx + dz * dz);
+        /* Face actual direction of travel (forward speed + lateral dodge velocity) */
+        const moveX = fwdX * AV_SPEED + rightX * dodgeVel;
+        const moveZ = fwdZ * AV_SPEED + rightZ * dodgeVel;
+
+        if (Math.abs(moveX) > 0.001 || Math.abs(moveZ) > 0.001) {
+            this.mesh.rotation.y = Math.atan2(moveX, moveZ) + Math.PI;
+            const len = Math.sqrt(moveX * moveX + moveZ * moveZ);
             if (!this.mesh.userData.direction) {
                 this.mesh.userData.direction = { x: 0, y: 0, z: 0 };
             }
-            this.mesh.userData.direction.x = dx / len;
+            this.mesh.userData.direction.x = moveX / len;
             this.mesh.userData.direction.y = 0;
-            this.mesh.userData.direction.z = dz / len;
+            this.mesh.userData.direction.z = moveZ / len;
         }
 
         /* Spin wheels */
@@ -238,7 +286,7 @@ export class AVController {
 
     /** Find road-graph node closest to a world position. */
     _nearestNodeId(worldX, worldZ) {
-        let bestId   = null;
+        let bestId = null;
         let bestDist = Infinity;
         this.roadGraph.nodes.forEach(node => {
             const d = Math.hypot(node.x - worldX, node.z - worldZ);
