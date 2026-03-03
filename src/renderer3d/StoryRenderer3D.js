@@ -16,10 +16,10 @@
  */
 
 import * as THREE from 'three';
-import { StoryEngine }          from '../story/StoryEngine.js';
-import { STORY_EVENTS }         from '../story/schema.js';
-import { CameraController }     from './CameraController.js';
-import { CharacterController3D} from './CharacterController3D.js';
+import { StoryEngine } from '../story/StoryEngine.js';
+import { STORY_EVENTS } from '../story/schema.js';
+import { CameraController } from './CameraController.js';
+import { CharacterController3D } from './CharacterController3D.js';
 
 /* Lazy-imported so failure doesn't break the renderer */
 let AssetManager, CityGenerator, CityRenderer, RoadGraph, CityMap, AVController, KioskSystem;
@@ -46,40 +46,40 @@ export class StoryRenderer3D {
      * @param {Function} [callbacks.onRouteComplete] () => void
      */
     constructor(canvas, callbacks = {}) {
-        this.canvas    = canvas;
-        this.cb        = callbacks;
+        this.canvas = canvas;
+        this.cb = callbacks;
 
-        this.scene     = null;
-        this.camera    = null;
-        this.renderer  = null;
-        this.camCtrl   = null;
-        this.charCtrl  = null;
-        this.engine    = null;
-        this._avPod    = null;
-        this._avPos    = new THREE.Vector3(20, 0, 10);
+        this.scene = null;
+        this.camera = null;
+        this.renderer = null;
+        this.camCtrl = null;
+        this.charCtrl = null;
+        this.engine = null;
+        this._avPod = null;
+        this._avPos = new THREE.Vector3(20, 0, 10);
 
-        this._raf      = null;
+        this._raf = null;
         this._lastTime = 0;
-        this._elapsed  = 0;
+        this._elapsed = 0;
         this._disposed = false;
-        this._ro       = null;
+        this._ro = null;
 
         /* Navigation + AV */
-        this._roadGraph    = null;
-        this._cityMap      = null;
-        this._avCtrl       = null;
-        this._kioskSystem  = null;
+        this._roadGraph = null;
+        this._cityMap = null;
+        this._avCtrl = null;
+        this._kioskSystem = null;
         this._assetManager = null;
 
         /* Boarding path computed after city loads */
-        this._boardingPath  = null;
-        this._sarahStart    = null;
+        this._boardingPath = null;
+        this._sarahStart = null;
 
         /* City root group — all world geometry lives here so interior mode can hide it */
-        this._cityRoot     = null;
+        this._cityRoot = null;
 
         /* AV pod mesh refs for interior mode toggling */
-        this._avBodyMesh   = null;
+        this._avBodyMesh = null;
         this._avStripeMesh = null;
 
         /* Named HUD panel meshes — used by hitTest for raycasting */
@@ -122,16 +122,16 @@ export class StoryRenderer3D {
             await am.loadAllModels();
             this._assetManager = am;
 
-            const gen   = new CityGenerator(am);
+            const gen = new CityGenerator(am);
             const items = gen.generate();
-            const ren   = new CityRenderer(this._cityRoot, am);
+            const ren = new CityRenderer(this._cityRoot, am);
             ren.renderItems(items);
 
             /* Navigation */
             const roadGraph = new RoadGraph();
             roadGraph.buildFromGenerator(gen);
             this._roadGraph = roadGraph;
-            this._cityMap   = new CityMap(roadGraph);
+            this._cityMap = new CityMap(roadGraph);
 
             /* Kiosks */
             this._kioskSystem = new KioskSystem(this._cityRoot, this._cityMap);
@@ -144,14 +144,14 @@ export class StoryRenderer3D {
 
             /* AV controller */
             if (this._avPod) {
-                this._avCtrl = new AVController(this._avPod, this._roadGraph, this._cityMap);
+                this._avCtrl = new AVController(this._avPod, this._roadGraph, this._cityMap, items);
             }
 
             /* Compute Sarah's boarding path — she starts nearby, walks to pod */
-            this._sarahStart  = { x: pickup.x + 4, y: 0, z: pickup.z + 10 };
+            this._sarahStart = { x: pickup.x + 4, y: 0, z: pickup.z + 10 };
             this._boardingPath = [
                 { x: this._sarahStart.x, z: this._sarahStart.z },
-                { x: pickup.x,           z: pickup.z            },
+                { x: pickup.x, z: pickup.z },
             ];
 
             /* Spawn Sarah at computed start using FBX model */
@@ -162,10 +162,10 @@ export class StoryRenderer3D {
             this._buildMinimalCity();
 
             /* Fallback boarding path relative to default AV position */
-            this._sarahStart  = { x: this._avPos.x + 4, y: 0, z: this._avPos.z + 10 };
+            this._sarahStart = { x: this._avPos.x + 4, y: 0, z: this._avPos.z + 10 };
             this._boardingPath = [
                 { x: this._sarahStart.x, z: this._sarahStart.z },
-                { x: this._avPos.x,      z: this._avPos.z      },
+                { x: this._avPos.x, z: this._avPos.z },
             ];
             this.charCtrl.getOrCreate('sarah', this._sarahStart, null);
         }
@@ -180,8 +180,8 @@ export class StoryRenderer3D {
            Position: 20 units left, 6 high, 15 behind the AV pod.      */
         const av = this._avPos;
         this.camCtrl.snap(
-            { x: av.x - 20, y: 6,  z: av.z + 15 },
-            { x: av.x,      y: 1,  z: av.z       },
+            { x: av.x - 20, y: 6, z: av.z + 15 },
+            { x: av.x, y: 1, z: av.z },
             55,
         );
 
@@ -202,7 +202,7 @@ export class StoryRenderer3D {
     ───────────────────────────────────────────────────────────────────── */
 
     _bindEvents() {
-        const e  = this.engine;
+        const e = this.engine;
         const cb = this.cb;
 
         e.on(STORY_EVENTS.NODE_ENTER, ({ node }) => {
@@ -235,6 +235,8 @@ export class StoryRenderer3D {
                 }
             } else if (action === 'idle') {
                 this.charCtrl.idle(characterId);
+            } else if (action === 'sit') {
+                this.charCtrl.sit(characterId);
             } else if (action === 'enter_vehicle' && this._avPod) {
                 const podPos = this._avPos;
                 this.charCtrl.walkPath(
@@ -262,7 +264,7 @@ export class StoryRenderer3D {
 
         e.on(STORY_EVENTS.UI_CLOSE, () => { cb.onUIClose?.(); });
 
-        e.on(STORY_EVENTS.TRANSITION_IN,  ({ type }) => { cb.onTransitionIn?.(type);  });
+        e.on(STORY_EVENTS.TRANSITION_IN, ({ type }) => { cb.onTransitionIn?.(type); });
         e.on(STORY_EVENTS.TRANSITION_OUT, ({ type }) => { cb.onTransitionOut?.(type); });
 
         e.on(STORY_EVENTS.STORY_COMPLETE, () => { cb.onStoryEnd?.(); });
@@ -297,11 +299,11 @@ export class StoryRenderer3D {
         switch (cam.type) {
             case 'aerial':
                 cc.aerial({
-                    orbit:       cam.orbit === true,
-                    orbitSpeed:  cam.orbitSpeed  ?? 0.015,
-                    distance:    cam.distance    ?? 160,
-                    height:      cam.height      ?? 130,
-                    fov:         cam.fov         ?? 52,
+                    orbit: cam.orbit === true,
+                    orbitSpeed: cam.orbitSpeed ?? 0.015,
+                    distance: cam.distance ?? 160,
+                    height: cam.height ?? 130,
+                    fov: cam.fov ?? 52,
                     orbitCenter: this._avPos,
                 });
                 break;
@@ -314,8 +316,8 @@ export class StoryRenderer3D {
                         ?? this.charCtrl.getOrCreate(node?.character ?? 'sarah'));
                 if (target) cc.chase(target, {
                     distance: cam.distance ?? 15,
-                    height:   cam.height   ?? 7,
-                    fov:      cam.fov      ?? 62,
+                    height: cam.height ?? 7,
+                    fov: cam.fov ?? 62,
                 });
                 break;
             }
@@ -329,7 +331,7 @@ export class StoryRenderer3D {
                 } else {
                     cc.cinematic(
                         { x: this._avPos.x - 20, y: 6, z: this._avPos.z + 15 },
-                        { x: this._avPos.x,       y: 1, z: this._avPos.z     },
+                        { x: this._avPos.x, y: 1, z: this._avPos.z },
                         { fov: cam.fov ?? 55 },
                     );
                 }
@@ -349,7 +351,7 @@ export class StoryRenderer3D {
 
             case 'zoom_to_target': {
                 const screen = this._avPod?.getObjectByName('avScreen');
-                const pos    = screen
+                const pos = screen
                     ? screen.getWorldPosition(new THREE.Vector3())
                     : this._avPos.clone().add(new THREE.Vector3(0, 1.8, -1.5));
                 cc.zoomToTarget(pos, { fov: cam.fov ?? 32 });
@@ -383,12 +385,12 @@ export class StoryRenderer3D {
        Public playback controls (called from React page)
     ───────────────────────────────────────────────────────────────────── */
 
-    start()               { this.engine?.start(); }
-    advance()             { this.engine?.advance(); }
-    chooseBranch(id)      { this.engine?.chooseBranch(id); }
-    onUIComplete()        { this.engine?.onUIComplete(); }
-    pause()               { this.engine?.pause(); }
-    resume()              { this.engine?.resume(); }
+    start() { this.engine?.start(); }
+    advance() { this.engine?.advance(); }
+    chooseBranch(id) { this.engine?.chooseBranch(id); }
+    onUIComplete() { this.engine?.onUIComplete(); }
+    pause() { this.engine?.pause(); }
+    resume() { this.engine?.resume(); }
 
     /**
      * Start the AV driving a user-selected route.
@@ -406,19 +408,27 @@ export class StoryRenderer3D {
 
         this._kioskSystem?.resetTriggers();
 
-        /* Switch to exterior chase camera following the AV pod */
+        /* Snap camera back to interior seat position (avoids lerp drift from
+           the HUD-zoom position), then lock to pod for the drive */
         if (this._avPod) {
-            this.camCtrl.chase(this._avPod, { distance: 15, height: 7, fov: 62 });
+            /* Compute initial world positions using pod's current transform */
+            const camL = new THREE.Vector3(0, 1.70, 0.60);
+            const lookL = new THREE.Vector3(0, 1.50, -2.50);
+            this._avPod.localToWorld(camL);
+            this._avPod.localToWorld(lookL);
+            this.camCtrl.snap(camL, lookL, 80);
+            this.camCtrl.interiorFollow(this._avPod, { fov: 80 });
         }
 
         /* Parent Sarah inside the AV pod so she rides along with it */
         const sarahMesh = this.charCtrl.get('sarah');
         if (sarahMesh && this._avPod) {
-            this.charCtrl.idle('sarah');
+            this.charCtrl.sit('sarah');          // pose her legs in seated position
             if (sarahMesh.parent) sarahMesh.parent.remove(sarahMesh);
             this._avPod.add(sarahMesh);
-            /* Seat position in AV local space (passenger seat, facing forward) */
-            sarahMesh.position.set(0.4, 0, 0.30);
+            /* Seat position in AV local space — y=-0.32 offsets root down so
+               the bent-leg pose lands the hips on the seat cushion (y≈0.68 pod-local) */
+            sarahMesh.position.set(0.4, -0.32, 0.30);
             sarahMesh.rotation.set(0, Math.PI, 0);
             sarahMesh.visible = true;
         }
@@ -476,9 +486,9 @@ export class StoryRenderer3D {
            exterior city are both visible simultaneously                       */
         if (this._avBodyMesh) {
             const m = this._avBodyMesh.material;
-            m.side        = THREE.DoubleSide;
+            m.side = THREE.DoubleSide;
             m.transparent = true;
-            m.opacity     = 0.28;     // glass-like; exterior bleeds through
+            m.opacity = 0.28;     // glass-like; exterior bleeds through
             m.needsUpdate = true;
         }
 
@@ -519,9 +529,9 @@ export class StoryRenderer3D {
     hitTest(clientX, clientY) {
         if (!this._hudMeshes.length) return null;
         const rect = this.canvas.getBoundingClientRect();
-        const ndc  = new THREE.Vector2(
-            ((clientX - rect.left)  / rect.width)  * 2 - 1,
-            -((clientY - rect.top)  / rect.height) * 2 + 1,
+        const ndc = new THREE.Vector2(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            -((clientY - rect.top) / rect.height) * 2 + 1,
         );
         const ray = new THREE.Raycaster();
         ray.setFromCamera(ndc, this.camera);
@@ -569,8 +579,8 @@ export class StoryRenderer3D {
 
             /* Walk toward AV pod */
             this.charCtrl.walkPath(id, [
-                { x: pos.x,          z: pos.z          },
-                { x: this._avPos.x,  z: this._avPos.z  },
+                { x: pos.x, z: pos.z },
+                { x: this._avPos.x, z: this._avPos.z },
             ], 3);
         });
     }
@@ -584,13 +594,13 @@ export class StoryRenderer3D {
         this.scene.background = new THREE.Color(0xB8CCE0);
         this.scene.fog = new THREE.FogExp2(0xB8CCE0, 0.003);
 
-        const W = this.canvas.clientWidth  || window.innerWidth;
+        const W = this.canvas.clientWidth || window.innerWidth;
         const H = this.canvas.clientHeight || window.innerHeight;
 
         this.camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 2000);
         this.camera.position.set(0, 120, 150);
 
-        this.camCtrl  = new CameraController(this.camera);
+        this.camCtrl = new CameraController(this.camera);
         this.camCtrl.syncFromCamera();
         this.camCtrl.aerial({ orbit: false });
 
@@ -607,11 +617,11 @@ export class StoryRenderer3D {
         sun.position.set(100, 250, 80);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
-        sun.shadow.camera.near   = 1;
-        sun.shadow.camera.far    = 600;
-        sun.shadow.camera.left   = -350;
-        sun.shadow.camera.right  =  350;
-        sun.shadow.camera.top    =  350;
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 600;
+        sun.shadow.camera.left = -350;
+        sun.shadow.camera.right = 350;
+        sun.shadow.camera.top = 350;
         sun.shadow.camera.bottom = -350;
         this.scene.add(sun);
 
@@ -631,7 +641,7 @@ export class StoryRenderer3D {
     }
 
     _setupRenderer() {
-        const W = this.canvas.clientWidth  || window.innerWidth;
+        const W = this.canvas.clientWidth || window.innerWidth;
         const H = this.canvas.clientHeight || window.innerHeight;
 
         /* ── WebGL capability check ───────────────────────────────────────
@@ -652,8 +662,8 @@ export class StoryRenderer3D {
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(W, H, false);
         this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
-        this.renderer.toneMapping       = THREE.ACESFilmicToneMapping;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.1;
     }
 
@@ -663,38 +673,38 @@ export class StoryRenderer3D {
 
     _buildAVPod(pos, screens = []) {
         const pod = new THREE.Group();
-        pod.name  = 'avPod';
+        pod.name = 'avPod';
 
-        /* Capsule body */
+        /* Capsule body — elongated along Z (front-to-back) so AV drives nose-first */
         const bodyGeo = new THREE.CapsuleGeometry(1.5, 3.0, 8, 20);
         const bodyMat = new THREE.MeshPhysicalMaterial({
-            color:      0xDDE8F5,
-            metalness:  0.2,
-            roughness:  0.15,
+            color: 0xDDE8F5,
+            metalness: 0.2,
+            roughness: 0.15,
             transparent: true,
-            opacity:     0.97,
+            opacity: 0.97,
         });
         const body = new THREE.Mesh(bodyGeo, bodyMat);
-        body.rotation.z = Math.PI / 2;
+        body.rotation.x = -Math.PI / 2;
         body.position.y = 1.5;
         body.castShadow = true;
         pod.add(body);
         this._avBodyMesh = body;
 
-        /* Accent stripe */
+        /* Accent stripe — same orientation as body */
         const stripeGeo = new THREE.CapsuleGeometry(1.52, 3.05, 4, 20);
         const stripeMat = new THREE.MeshBasicMaterial({ color: 0x5457E5 });
-        const stripe    = new THREE.Mesh(stripeGeo, stripeMat);
-        stripe.rotation.z = Math.PI / 2;
+        const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+        stripe.rotation.x = -Math.PI / 2;
         stripe.position.y = 1.5;
-        stripe.scale.set(1, 0.04, 0.04);
+        stripe.scale.set(0.04, 0.04, 1);
         pod.add(stripe);
         this._avStripeMesh = stripe;
 
-        /* Wheels */
+        /* Wheels — x=±0.8 (left/right), z=±1.9 (front/rear) to match Z-aligned capsule */
         const wGeo = new THREE.TorusGeometry(0.44, 0.16, 6, 18);
         const wMat = new THREE.MeshLambertMaterial({ color: 0x1A1A2E });
-        [[-1.9, -0.8], [-1.9, 0.8], [1.9, -0.8], [1.9, 0.8]].forEach(([x, z], i) => {
+        [[-0.8, -1.9], [0.8, -1.9], [-0.8, 1.9], [0.8, 1.9]].forEach(([x, z], i) => {
             const w = new THREE.Mesh(wGeo, wMat);
             w.rotation.y = Math.PI / 2;
             w.position.set(x, 0.44, z);
@@ -703,26 +713,26 @@ export class StoryRenderer3D {
         });
 
         /* Story-JSON driven screens (kept for legacy/API compatibility) */
-        const screenColors  = { front: 0x1A3AFF, left: 0x0E9FA6, right: 0x7C3AED };
+        const screenColors = { front: 0x1A3AFF, left: 0x0E9FA6, right: 0x7C3AED };
         const screenOffsets = {
-            front: { x: 0,    y: 1.6, z: -1.5 },
-            left:  { x: -1.5, y: 1.6, z:  0   },
-            right: { x:  1.5, y: 1.6, z:  0   },
-            rear:  { x: 0,    y: 1.6, z:  1.5 },
+            front: { x: 0, y: 1.6, z: -1.5 },
+            left: { x: -1.5, y: 1.6, z: 0 },
+            right: { x: 1.5, y: 1.6, z: 0 },
+            rear: { x: 0, y: 1.6, z: 1.5 },
         };
         screens.forEach(s => {
-            const off  = screenOffsets[s.wall] ?? screenOffsets.front;
+            const off = screenOffsets[s.wall] ?? screenOffsets.front;
             const sGeo = new THREE.PlaneGeometry(1.1, 0.7);
             const sMat = new THREE.MeshBasicMaterial({
                 color: screenColors[s.wall] ?? 0x1A3AFF,
-                side:  THREE.DoubleSide,
+                side: THREE.DoubleSide,
             });
             const mesh = new THREE.Mesh(sGeo, sMat);
             mesh.position.set(off.x, off.y, off.z);
             mesh.name = `avScreen-${s.id}`;
-            if (s.wall === 'front')  mesh.rotation.y = Math.PI;
-            if (s.wall === 'left')   mesh.rotation.y = Math.PI / 2;
-            if (s.wall === 'right')  mesh.rotation.y = -Math.PI / 2;
+            if (s.wall === 'front') mesh.rotation.y = Math.PI;
+            if (s.wall === 'left') mesh.rotation.y = Math.PI / 2;
+            if (s.wall === 'right') mesh.rotation.y = -Math.PI / 2;
             pod.add(mesh);
         });
 
@@ -757,17 +767,25 @@ export class StoryRenderer3D {
 
         const hudDefs = [
             /* Front-centre: Ride Request  — straight ahead, always visible */
-            { name: 'avHUD-ride',    x:  0,    y: 1.52, z: -1.28, w: 1.70, h: 0.92,
-              color: 0x0A1BCC, rotX: 0,              rotY: 0             },
+            {
+                name: 'avHUD-ride', x: 0, y: 1.52, z: -1.28, w: 1.70, h: 0.92,
+                color: 0x0A1BCC, rotX: 0, rotY: 0
+            },
             /* Left wall: Navigation map   — look left */
-            { name: 'avHUD-nav',     x: -1.24, y: 1.52, z: -0.20, w: 1.06, h: 0.68,
-              color: 0x076D7E, rotX: 0,              rotY:  Math.PI / 2  },
+            {
+                name: 'avHUD-nav', x: -1.24, y: 1.52, z: -0.20, w: 1.06, h: 0.68,
+                color: 0x076D7E, rotX: 0, rotY: Math.PI / 2
+            },
             /* Right wall: System status  — look right */
-            { name: 'avHUD-status',  x:  1.24, y: 1.52, z: -0.20, w: 1.06, h: 0.68,
-              color: 0x5E08C8, rotX: 0,              rotY: -Math.PI / 2  },
+            {
+                name: 'avHUD-status', x: 1.24, y: 1.52, z: -0.20, w: 1.06, h: 0.68,
+                color: 0x5E08C8, rotX: 0, rotY: -Math.PI / 2
+            },
             /* Forward-top strip: ambient — visible above main panel */
-            { name: 'avHUD-ambient', x:  0,    y: 2.28, z: -1.08, w: 2.20, h: 0.24,
-              color: 0x009AAE, rotX:  Math.PI / 10,  rotY: 0             },
+            {
+                name: 'avHUD-ambient', x: 0, y: 2.28, z: -1.08, w: 2.20, h: 0.24,
+                color: 0x009AAE, rotX: Math.PI / 10, rotY: 0
+            },
         ];
 
         hudDefs.forEach(cfg => {
@@ -830,7 +848,7 @@ export class StoryRenderer3D {
 
     _buildMinimalCity() {
         const roadMat = new THREE.MeshLambertMaterial({ color: 0x383840 });
-        const rng     = (lo, hi) => lo + Math.random() * (hi - lo);
+        const rng = (lo, hi) => lo + Math.random() * (hi - lo);
 
         for (let i = -4; i <= 4; i++) {
             const hr = new THREE.Mesh(new THREE.PlaneGeometry(600, 7), roadMat);
@@ -855,7 +873,7 @@ export class StoryRenderer3D {
                     new THREE.MeshLambertMaterial({ color: hues[Math.floor(Math.random() * 4)] }),
                 );
                 b.position.set(x * 50 + rng(-5, 5), h / 2, z * 50 + rng(-5, 5));
-                b.castShadow    = true;
+                b.castShadow = true;
                 b.receiveShadow = true;
                 this._cityRoot.add(b);
             }
@@ -904,9 +922,9 @@ export class StoryRenderer3D {
         this._ro?.disconnect();
         this.charCtrl?.dispose();
         this.renderer?.dispose();
-        this._avCtrl      = null;
+        this._avCtrl = null;
         this._kioskSystem = null;
-        this._cityMap     = null;
-        this._roadGraph   = null;
+        this._cityMap = null;
+        this._roadGraph = null;
     }
 }

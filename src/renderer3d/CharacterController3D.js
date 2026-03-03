@@ -21,13 +21,13 @@ export class CharacterController3D {
 
     /** @param {THREE.Scene} scene */
     constructor(scene) {
-        this.scene      = scene;
+        this.scene = scene;
         /** @type {Map<string, THREE.Group>} */
         this.characters = new Map();
         /** @type {Map<string, THREE.AnimationMixer>} */
-        this._mixers    = new Map();
+        this._mixers = new Map();
         /** @type {Map<string, { idle: THREE.AnimationAction|null, walk: THREE.AnimationAction|null }>} */
-        this._actions   = new Map();
+        this._actions = new Map();
     }
 
     /* ─────────────────────────────────────────────────────────────────────
@@ -78,12 +78,12 @@ export class CharacterController3D {
         /* Teleport to first waypoint */
         mesh.position.set(pts[0].x, 0, pts[0].z);
 
-        mesh.userData.path             = pts;
-        mesh.userData.pathIndex        = 0;
-        mesh.userData.walkProgress     = 0;
-        mesh.userData.walkSpeed        = speed;
-        mesh.userData.isWalking        = pts.length > 1;
-        mesh.userData.onWalkComplete   = onComplete;
+        mesh.userData.path = pts;
+        mesh.userData.pathIndex = 0;
+        mesh.userData.walkProgress = 0;
+        mesh.userData.walkSpeed = speed;
+        mesh.userData.isWalking = pts.length > 1;
+        mesh.userData.onWalkComplete = onComplete;
 
         /* Crossfade: idle → walk */
         if (pts.length > 1) this._crossFadeTo(id, 'walk', 0.25);
@@ -95,6 +95,36 @@ export class CharacterController3D {
         if (!mesh) return;
         mesh.userData.isWalking = false;
         this._crossFadeTo(id, 'idle', 0.35);
+    }
+
+    /**
+     * Pose the character in a seated position using bone manipulation.
+     * Freezes the animation mixer and rotates leg bones to create a sit pose.
+     * Works best with Mixamo-rigged FBX; falls back gracefully for procedural meshes.
+     * @param {string} id
+     */
+    sit(id) {
+        const mesh = this.characters.get(id);
+        if (!mesh) return;
+
+        /* Stop walking + freeze animation */
+        mesh.userData.isWalking = false;
+        const actions = this._actions.get(id);
+        if (actions?.idle) {
+            actions.idle.setEffectiveTimeScale(0);
+            actions.idle.setEffectiveWeight(1);
+        }
+        if (actions?.walk && actions.walk !== actions.idle) {
+            actions.walk.setEffectiveWeight(0);
+        }
+
+        if (mesh.userData.hasFbx) {
+            this._applySeatedPose(mesh);
+        } else {
+            /* Procedural fallback — squat the body down */
+            const body = mesh.children.find(c => c.isMesh);
+            if (body) body.position.y = 0.55;
+        }
     }
 
     /** @returns {THREE.Group | null} */
@@ -122,8 +152,8 @@ export class CharacterController3D {
                 return;
             }
 
-            const from   = path[pathIndex];
-            const to     = path[pathIndex + 1];
+            const from = path[pathIndex];
+            const to = path[pathIndex + 1];
             const segLen = from.distanceTo(to);
             if (segLen < 0.001) { mesh.userData.pathIndex++; return; }
 
@@ -166,18 +196,80 @@ export class CharacterController3D {
     ───────────────────────────────────────────────────────────────────── */
 
     /**
+     * Apply a seated bone pose to a Mixamo-style FBX character.
+     * Rotates upper-leg and lower-leg bones to simulate sitting.
+     * Bone names are matched case-insensitively against common Mixamo/Unity patterns.
+     * @param {THREE.Group} mesh
+     */
+    _applySeatedPose(mesh) {
+        /* Bone-name fragments to match (case-insensitive) */
+        const UPPER_LEG = ['upleg', 'upperleg', 'thigh'];
+        const LOWER_LEG = ['lowerleg', 'calf', 'shin', 'knee'];
+
+        const upperBones = [];
+        const lowerBones = [];
+        const upperArms = []; // { bone, isLeft }
+        const forearmBones = [];
+
+        mesh.traverse(obj => {
+            if (!obj.isBone && obj.type !== 'Bone') return;
+            const name = obj.name.toLowerCase();
+            if (name.includes('foot') || name.includes('toe')) return;
+
+            const isLeft = name.includes('left') || name.endsWith('.l');
+            const isRight = name.includes('right') || name.endsWith('.r');
+
+            if (UPPER_LEG.some(k => name.includes(k))) {
+                upperBones.push(obj);
+            } else if (
+                LOWER_LEG.some(k => name.includes(k)) ||
+                (/\bleg\b/.test(name) && !name.includes('upleg'))
+            ) {
+                lowerBones.push(obj);
+            } else if (name.includes('forearm') || name.includes('lowerarm')) {
+                forearmBones.push(obj);
+            } else if (
+                name.includes('arm') &&
+                !name.includes('forearm') &&
+                !name.includes('shoulder') &&
+                (isLeft || isRight)
+            ) {
+                upperArms.push({ bone: obj, isLeft });
+            }
+        });
+
+        /* Upper legs: rotate forward ~85° (thighs become horizontal) */
+        upperBones.forEach(bone => { bone.rotation.x = -Math.PI * 0.47; });
+
+        /* Lower legs: bend knees back ~80° to keep shins vertical */
+        lowerBones.forEach(bone => { bone.rotation.x = Math.PI * 0.44; });
+
+        /* Upper arms: drop from T-pose down toward lap.
+           Left arm: +Z brings it down; right arm: -Z (mirrored). */
+        upperArms.forEach(({ bone, isLeft }) => {
+            bone.rotation.z = isLeft ? Math.PI * 0.52 : -Math.PI * 0.52;
+            bone.rotation.x = Math.PI * 0.12; // slight forward lean over thighs
+        });
+
+        /* Forearms: slight elbow bend so hands rest on thighs */
+        forearmBones.forEach(bone => {
+            bone.rotation.x = Math.PI * 0.20;
+        });
+    }
+
+    /**
      * Build a character from the loaded FBX original using SkeletonUtils.clone.
      * @param {string} id
      * @param {THREE.Group} original
      */
     _buildFbxCharacter(id, original) {
         const clone = SkeletonUtils.clone(original);
-        clone.name  = `character-${id}`;
+        clone.name = `character-${id}`;
 
         /* Shadows */
         clone.traverse(child => {
             if (child.isMesh) {
-                child.castShadow    = true;
+                child.castShadow = true;
                 child.receiveShadow = true;
             }
         });
@@ -216,14 +308,14 @@ export class CharacterController3D {
 
         /* userData for the movement system */
         clone.userData = {
-            characterId:   id,
-            hasFbx:        true,
-            direction:     new THREE.Vector3(0, 0, -1),
-            isWalking:     false,
-            path:          [],
-            pathIndex:     0,
-            walkProgress:  0,
-            walkSpeed:     4.5,
+            characterId: id,
+            hasFbx: true,
+            direction: new THREE.Vector3(0, 0, -1),
+            isWalking: false,
+            path: [],
+            pathIndex: 0,
+            walkProgress: 0,
+            walkSpeed: 4.5,
             onWalkComplete: null,
         };
 
@@ -233,31 +325,31 @@ export class CharacterController3D {
     /** Procedural capsule + sphere (fallback when no FBX available). */
     _buildProceduralCharacter(id) {
         const group = new THREE.Group();
-        group.name  = `character-${id}`;
+        group.name = `character-${id}`;
 
         const bodyGeo = new THREE.CapsuleGeometry(0.35, 1.3, 4, 12);
         const bodyMat = new THREE.MeshLambertMaterial({ color: 0xE07878 });
-        const body    = new THREE.Mesh(bodyGeo, bodyMat);
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
         body.position.y = 1.0;
         body.castShadow = true;
         group.add(body);
 
         const headGeo = new THREE.SphereGeometry(0.3, 10, 10);
         const headMat = new THREE.MeshLambertMaterial({ color: 0xF0C090 });
-        const head    = new THREE.Mesh(headGeo, headMat);
+        const head = new THREE.Mesh(headGeo, headMat);
         head.position.y = 2.0;
         head.castShadow = true;
         group.add(head);
 
         group.userData = {
-            characterId:   id,
-            hasFbx:        false,
-            direction:     new THREE.Vector3(0, 0, -1),
-            isWalking:     false,
-            path:          [],
-            pathIndex:     0,
-            walkProgress:  0,
-            walkSpeed:     4.5,
+            characterId: id,
+            hasFbx: false,
+            direction: new THREE.Vector3(0, 0, -1),
+            isWalking: false,
+            path: [],
+            pathIndex: 0,
+            walkProgress: 0,
+            walkSpeed: 4.5,
             onWalkComplete: null,
         };
 

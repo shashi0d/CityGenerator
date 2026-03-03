@@ -5,16 +5,21 @@
     "version": "3.2",
     "author": "internal",
     "createdAt": "2026-02-28T00:00:00.000Z",
-    "modes": ["3d"]
+    "modes": [
+      "3d"
+    ]
   },
-
   "assets": {
     "characters": [
       {
         "id": "sarah",
         "label": "Sarah",
         "model": "character",
-        "startPosition": { "x": 0, "y": 0, "z": 0 }
+        "startPosition": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
       }
     ],
     "vehicles": [
@@ -24,21 +29,27 @@
         "type": "procedural",
         "variant": "capsule",
         "screens": [
-          { "id": "screen-front", "label": "AV Display", "uiComponent": "display", "wall": "front" }
+          {
+            "id": "screen-front",
+            "label": "AV Display",
+            "uiComponent": "display",
+            "wall": "front"
+          }
         ]
       }
     ]
   },
-
   "nodes": [
-
     {
       "id": "n1-arrive",
       "type": "SCENE_OPEN",
       "label": "AV Arrives",
       "duration": 3,
       "next": null,
-      "transition": { "in": "fade", "out": "dissolve" },
+      "transition": {
+        "in": "fade",
+        "out": "dissolve"
+      },
       "camera": {
         "type": "cinematic",
         "fov": 55
@@ -53,7 +64,6 @@
         }
       ]
     },
-
     {
       "id": "n2-boarding",
       "type": "CHARACTER_MOVE",
@@ -76,7 +86,6 @@
         }
       ]
     },
-
     {
       "id": "n3-screen",
       "type": "INTERACTIVE",
@@ -96,7 +105,6 @@
         }
       ]
     },
-
     {
       "id": "n4-route-scheduler",
       "type": "ZOOM_TO_UI",
@@ -104,21 +112,16 @@
       "uiComponent": "route-scheduler",
       "next": null
     },
-
     {
       "id": "n5-driving",
       "type": "INTERACTIVE",
       "label": "En Route",
       "next": null,
       "camera": {
-        "type": "chase",
-        "target": "av-pod",
-        "distance": 15,
-        "height": 7,
-        "fov": 62
+        "type": "interior_follow",
+        "fov": 80
       }
     },
-
     {
       "id": "n6-end",
       "type": "SCENE_END",
@@ -138,14 +141,27 @@
         }
       ]
     }
-
   ],
-
   "edges": [
-    { "from": "n1-arrive",          "to": "n2-boarding"        },
-    { "from": "n2-boarding",        "to": "n3-screen"          },
-    { "from": "n3-screen",          "to": "n4-route-scheduler" },
-    { "from": "n4-route-scheduler", "to": "n5-driving"         },
-    { "from": "n5-driving",         "to": "n6-end"             }
+    {
+      "from": "n1-arrive",
+      "to": "n2-boarding"
+    },
+    {
+      "from": "n2-boarding",
+      "to": "n3-screen"
+    },
+    {
+      "from": "n3-screen",
+      "to": "n4-route-scheduler"
+    },
+    {
+      "from": "n4-route-scheduler",
+      "to": "n5-driving"
+    },
+    {
+      "from": "n5-driving",
+      "to": "n6-end"
+    }
   ]
 }
