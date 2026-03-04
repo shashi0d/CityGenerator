@@ -231,6 +231,19 @@ export function WebPage() {
                 </div>
             )}
 
+            {/* Error overlay — shown when WebGL is unavailable */}
+            {status === 'error' && (
+                <div className={styles.loadOverlay}>
+                    <div className={styles.errorIcon}>⚠</div>
+                    <div className={styles.errorTitle}>3D not available</div>
+                    <div className={styles.errorMsg}>
+                        WebGL could not be initialised on this device.<br />
+                        Try enabling Hardware Acceleration in your browser settings.
+                    </div>
+                    <a href="/builder" className={styles.errorLink}>Open Story Builder instead →</a>
+                </div>
+            )}
+
             {/* Top scroll progress bar */}
             <div className={styles.topBar}>
                 <div className={styles.topBarFill} style={{ width: `${scrollPct}%` }} />

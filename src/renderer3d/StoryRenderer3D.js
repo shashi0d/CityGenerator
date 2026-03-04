@@ -644,21 +644,25 @@ export class StoryRenderer3D {
         const W = this.canvas.clientWidth || window.innerWidth;
         const H = this.canvas.clientHeight || window.innerHeight;
 
-        /* ── WebGL capability check ───────────────────────────────────────
-           Probe a temporary canvas so the error is caught before Three.js
-           throws its own opaque exception. Fails fast in sandboxed / headless
-           environments (like CI, remote desktop, or browser automation).   */
-        const probe = document.createElement('canvas');
-        const hasWebGL = !!(
-            probe.getContext('webgl2') ||
-            probe.getContext('webgl') ||
-            probe.getContext('experimental-webgl')
-        );
-        if (!hasWebGL) {
-            throw Object.assign(new Error('WebGL unavailable'), { code: 'WEBGL_UNAVAILABLE' });
+        /* Try antialias first (ideal quality), fall back without for Mac GPUs
+           that reject MSAA, or browsers with limited WebGL support.          */
+        let renderer = null;
+        for (const antialias of [true, false]) {
+            try {
+                renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias });
+                break;
+            } catch (e) {
+                console.warn('[StoryRenderer3D] WebGL init failed (antialias=' + antialias + '):', e.message);
+            }
+        }
+        if (!renderer) {
+            throw Object.assign(
+                new Error('WebGL is not supported on this device or browser.'),
+                { code: 'WEBGL_UNAVAILABLE' },
+            );
         }
 
-        this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+        this.renderer = renderer;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(W, H, false);
         this.renderer.shadowMap.enabled = true;

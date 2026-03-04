@@ -369,15 +369,25 @@ export class WebScrollRenderer {
         const W = window.innerWidth;
         const H = window.innerHeight;
 
-        const probe = document.createElement('canvas');
-        const hasWebGL = !!(
-            probe.getContext('webgl2') ||
-            probe.getContext('webgl') ||
-            probe.getContext('experimental-webgl')
-        );
-        if (!hasWebGL) throw Object.assign(new Error('WebGL unavailable'), { code: 'WEBGL_UNAVAILABLE' });
+        /* Try antialias first (ideal), then without — some Mac GPUs reject MSAA.
+           Both attempts use the live canvas to avoid the false-positive probe issue. */
+        let renderer = null;
+        for (const antialias of [true, false]) {
+            try {
+                renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias });
+                break;
+            } catch (e) {
+                console.warn('[WebScrollRenderer] WebGL init failed (antialias=' + antialias + '):', e.message);
+            }
+        }
+        if (!renderer) {
+            throw Object.assign(
+                new Error('WebGL is not supported on this device or browser.'),
+                { code: 'WEBGL_UNAVAILABLE' },
+            );
+        }
 
-        this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+        this.renderer = renderer;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(W, H, false);
         this.renderer.shadowMap.enabled = true;
