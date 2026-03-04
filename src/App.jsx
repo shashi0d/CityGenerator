@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { DesignSystemPage } from './pages/DesignSystemPage.jsx';
 import { BuilderPage }      from './pages/BuilderPage.jsx';
 import { ThreeDPage }       from './pages/ThreeDPage.jsx';
+import { WebPage }          from './pages/WebPage.jsx';
 
 /**
  * App — top-level router
@@ -19,7 +20,7 @@ export default function App() {
                 <Route path="/design"  element={<DesignSystemPage />} />
                 <Route path="/builder" element={<BuilderPage />} />
                 <Route path="/3d"      element={<ThreeDPage />} />
-                <Route path="/web"     element={<Placeholder label="Scroll Story" icon="⬥" />} />
+                <Route path="/web"     element={<WebPage />} />
                 <Route path="/"        element={<Navigate to="/builder" replace />} />
             </Routes>
         </BrowserRouter>
