@@ -142,6 +142,9 @@ export class CharacterController3D {
         this.characters.forEach((mesh, id) => {
             if (!mesh.userData.isWalking) return;
 
+            /* Override arm bones after mixer so T-posed arms hang naturally */
+            if (mesh.userData.hasFbx) this._applyNaturalArmPose(mesh);
+
             const { path, pathIndex, walkSpeed } = mesh.userData;
             if (pathIndex >= path.length - 1) {
                 mesh.userData.isWalking = false;
@@ -194,6 +197,40 @@ export class CharacterController3D {
     /* ─────────────────────────────────────────────────────────────────────
        Private helpers
     ───────────────────────────────────────────────────────────────────── */
+
+    /**
+     * Override arm bones to a natural hanging-at-sides pose.
+     * Called every frame while walking to counteract T-pose from the animation clip.
+     * Uses the same bone-name matching convention as _applySeatedPose.
+     * @param {THREE.Group} mesh
+     */
+    _applyNaturalArmPose(mesh) {
+        mesh.traverse(obj => {
+            if (!obj.isBone && obj.type !== 'Bone') return;
+            const name = obj.name.toLowerCase();
+
+            const isLeft = name.includes('left') || name.endsWith('.l');
+            const isRight = name.includes('right') || name.endsWith('.r');
+
+            /* Upper arms — bring down from T-pose (z ≈ ±90°) to natural hang (z ≈ 0) */
+            if (
+                name.includes('arm') &&
+                !name.includes('forearm') &&
+                !name.includes('shoulder') &&
+                (isLeft || isRight)
+            ) {
+                /* Small residual outward angle looks natural while walking */
+                obj.rotation.z = isLeft ? Math.PI * 0.08 : -Math.PI * 0.08;
+                obj.rotation.x = 0;
+            }
+
+            /* Forearms — neutral (no elbow bend) */
+            if (name.includes('forearm') || name.includes('lowerarm')) {
+                obj.rotation.x = 0;
+                obj.rotation.z = 0;
+            }
+        });
+    }
 
     /**
      * Apply a seated bone pose to a Mixamo-style FBX character.

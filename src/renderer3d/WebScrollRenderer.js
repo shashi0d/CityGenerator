@@ -13,8 +13,9 @@
  */
 
 import * as THREE from 'three';
-import { CameraController }      from './CameraController.js';
+import { CameraController } from './CameraController.js';
 import { CharacterController3D } from './CharacterController3D.js';
+import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 
 /* Lazy imports — same pattern as StoryRenderer3D so city failure degrades */
 let AssetManager, CityGenerator, CityRenderer, RoadGraph, CityMap, AVController;
@@ -28,30 +29,40 @@ export class WebScrollRenderer {
      */
     constructor(canvas, cbs = {}) {
         this.canvas = canvas;
-        this.cb     = cbs;
+        this.cb = cbs;
 
-        this.scene    = null;
-        this.camera   = null;
+        this.scene = null;
+        this.camera = null;
         this.renderer = null;
-        this.camCtrl  = null;
+        this.camCtrl = null;
         this.charCtrl = null;
 
-        this._avPod       = null;
-        this._avBodyMesh  = null;
-        this._avPos       = new THREE.Vector3(20, 0, 10);
-        this._avCtrl      = null;
-        this._cityMap     = null;
-        this._cityRoot    = null;
-        this._assetMgr    = null;
+        this._avPod = null;
+        this._avBodyMesh = null;
+        this._avPos = new THREE.Vector3(20, 0, 10);
+        this._avCtrl = null;
+        this._cityMap = null;
+        this._cityRoot = null;
+        this._assetMgr = null;
 
-        this._raf          = null;
-        this._clock        = new THREE.Clock();
-        this._section      = -1;
+        this._raf = null;
+        this._clock = new THREE.Clock();
+        this._section = -1;
         this._resizeHandler = null;
 
-        this._pickupPos    = null;   // THREE.Vector3 — real AV city position
-        this._sarahWalked  = false;  // trigger boarding walk only once
+        this._pickupPos = null;   // THREE.Vector3 — real AV city position
+        this._sarahWalked = false;  // trigger boarding walk only once
         this._routeStarted = false;  // trigger AV drive only once
+
+        /* AV body opacity — lerped each frame toward _avFadeTarget */
+        this._avFadeCurrent = 1.0;
+        this._avFadeTarget = 1.0;
+
+        /* CSS3D — HTML overlay in 3D space for the center AV screen */
+        this._css3dRenderer = null;
+        this._css3dScene = null;
+        this._css3dScreenEl = null;  // the raw <div> callers can portal into
+        this._css3dScreenObj = null;  // CSS3DObject in the scene
     }
 
     /* ─────────────────────────────────────────────────────────────────────
@@ -68,26 +79,26 @@ export class WebScrollRenderer {
 
         try {
             const mods = await import('../core/AssetManager.js');
-            AssetManager  = mods.AssetManager;
-            const g  = await import('../logic/CityGenerator.js');
+            AssetManager = mods.AssetManager;
+            const g = await import('../logic/CityGenerator.js');
             CityGenerator = g.CityGenerator;
             const rc = await import('../core/CityRenderer.js');
-            CityRenderer  = rc.CityRenderer;
+            CityRenderer = rc.CityRenderer;
             const rg = await import('../logic/RoadGraph.js');
-            RoadGraph     = rg.RoadGraph;
+            RoadGraph = rg.RoadGraph;
             const cm = await import('../city/CityMap.js');
-            CityMap       = cm.CityMap;
+            CityMap = cm.CityMap;
             const av = await import('./AVController.js');
-            AVController  = av.AVController;
+            AVController = av.AVController;
 
             const am = new AssetManager();
             await am.loadManifest();
             await am.loadAllModels();
             this._assetMgr = am;
 
-            const gen   = new CityGenerator(am);
+            const gen = new CityGenerator(am);
             const items = gen.generate();
-            const ren   = new CityRenderer(this._cityRoot, am);
+            const ren = new CityRenderer(this._cityRoot, am);
             ren.renderItems(items);
 
             const roadGraph = new RoadGraph();
@@ -99,6 +110,15 @@ export class WebScrollRenderer {
             this._avPos.set(pickup.x, 0, pickup.z);
             this._pickupPos = this._avPos.clone();
             if (this._avPod) this._avPod.position.copy(this._avPos);
+
+            /* Reposition the CSS3D screen now that we know the real pickup coords */
+            if (this._css3dScreenObj) {
+                this._css3dScreenObj.position.set(
+                    this._avPos.x,
+                    this._avPos.y + 1.6,
+                    this._avPos.z - 1.3,
+                );
+            }
 
             if (this._avPod) {
                 this._avCtrl = new AVController(
@@ -173,7 +193,7 @@ export class WebScrollRenderer {
 
         /* Snap camera inside pod, then follow */
         if (this._avPod) {
-            const camL  = new THREE.Vector3(0, 1.70, 0.60);
+            const camL = new THREE.Vector3(0, 1.70, 0.60);
             const lookL = new THREE.Vector3(0, 1.50, -2.50);
             this._avPod.localToWorld(camL);
             this._avPod.localToWorld(lookL);
@@ -225,6 +245,17 @@ export class WebScrollRenderer {
         if (this._raf) cancelAnimationFrame(this._raf);
         if (this._resizeHandler) window.removeEventListener('resize', this._resizeHandler);
         this.renderer?.dispose();
+        this._css3dRenderer?.domElement.remove();
+    }
+
+    /**
+     * Returns the raw <div> that the CSS3DObject wraps.
+     * React callers can createPortal() into this to render any component
+     * on the AV centre screen in 3D space.
+     * @returns {HTMLDivElement | null}
+     */
+    getScreenDomElement() {
+        return this._css3dScreenEl ?? null;
     }
 
     /* ─────────────────────────────────────────────────────────────────────
@@ -232,7 +263,7 @@ export class WebScrollRenderer {
     ───────────────────────────────────────────────────────────────────── */
 
     _applyCameraForSection(idx) {
-        const cc  = this.camCtrl;
+        const cc = this.camCtrl;
         const pos = this._avPos;
 
         switch (idx) {
@@ -251,42 +282,77 @@ export class WebScrollRenderer {
             case 1: /* Boarding — cinematic street level, looking at AV */
                 cc.cinematic(
                     { x: pos.x - 20, y: 6, z: pos.z + 15 },
-                    { x: pos.x,      y: 1, z: pos.z },
+                    { x: pos.x, y: 1, z: pos.z },
                     { fov: 52 },
                 );
-                /* Walk Sarah from her home position to the AV boarding door */
+
+                /* Ensure AV body is fully opaque before boarding begins */
+                this._avFadeTarget = 1.0;
+                this._avFadeCurrent = 1.0;
+                if (this._avBodyMesh) {
+                    this._avBodyMesh.material.opacity = 1.0;
+                    this._avBodyMesh.material.transparent = false;
+                    this._avBodyMesh.material.side = THREE.FrontSide;
+                    this._avBodyMesh.material.needsUpdate = true;
+                }
+
+                /* Walk Sarah from her spawn point across to the AV door — one-shot */
                 if (!this._sarahWalked && this.charCtrl.get('sarah')) {
                     this._sarahWalked = true;
+
                     this.charCtrl.walkPath('sarah', [
-                        { x: pos.x + 2.5, y: 0, z: pos.z + 6 },
-                        { x: pos.x + 1.0, y: 0, z: pos.z + 3 },
-                        { x: pos.x + 0.4, y: 0, z: pos.z + 1.5 },
-                    ], 3, () => { /* arrived at AV door */ });
+                        { x: pos.x + 4, y: 0, z: pos.z + 10 },  // spawn position
+                        { x: pos.x + 3, y: 0, z: pos.z + 7 },  // cross the street
+                        { x: pos.x + 1.5, y: 0, z: pos.z + 4 },  // approach AV
+                        { x: pos.x + 0.4, y: 0, z: pos.z + 1.5 }, // arrive at door
+                    ], 3, () => {
+                        /* Phase 2 — Sarah sits inside the AV */
+                        const sarahMesh = this.charCtrl.get('sarah');
+                        if (sarahMesh && this._avPod) {
+                            /* Reparent into pod so she moves with the AV */
+                            if (sarahMesh.parent) sarahMesh.parent.remove(sarahMesh);
+                            this._avPod.add(sarahMesh);
+                            sarahMesh.position.set(0.4, -0.32, 0.30);
+                            sarahMesh.rotation.set(0, Math.PI, 0);
+                            sarahMesh.visible = true;
+                            this.charCtrl.sit('sarah');
+                        }
+
+                        /* Phase 3 — Fade AV outer shell to glass over ~2 s */
+                        if (this._avBodyMesh) {
+                            this._avBodyMesh.material.transparent = true;
+                            this._avBodyMesh.material.side = THREE.DoubleSide;
+                            this._avBodyMesh.material.needsUpdate = true;
+                        }
+                        this._avFadeTarget = 0.28;
+                    });
                 }
                 break;
 
             case 2: /* Interior parked — first person in pod */
-                /* Switch AV body to glass for interior view */
+                /* Fade AV body to glass if not already there */
                 if (this._avBodyMesh) {
                     const m = this._avBodyMesh.material;
-                    m.side        = THREE.DoubleSide;
+                    m.side = THREE.DoubleSide;
                     m.transparent = true;
-                    m.opacity     = 0.28;
                     m.needsUpdate = true;
                 }
+                /* Hide the accent stripe — it clips through the interior camera view */
+                if (this._avStripeMesh) this._avStripeMesh.visible = false;
+                this._avFadeTarget = 0.28;
                 this.camera.near = 0.05;
                 this.camera.updateProjectionMatrix();
-                /* Snap then activate interior mode for smooth entry */
-                cc.snap(
-                    { x: pos.x, y: pos.y + 1.7, z: pos.z + 0.6 },
-                    { x: pos.x, y: pos.y + 1.5, z: pos.z - 2.5 },
-                    80,
-                );
-                cc.interior(pos, { fov: 80 });
+                /* Show CSS3D screen */
+                if (this._css3dScreenEl) this._css3dScreenEl.style.display = 'block';
+                /* Slow alpha → cinematic fly-in from the boarding angle into the pod.
+                   0.028 ≈ 2 seconds to 97% of target — no snap, full smooth travel. */
+                cc.interior(pos, { fov: 80, alpha: 0.028 });
                 break;
 
-            case 3: /* Route scheduler — still interior */
+            case 3: /* Route scheduler — still interior, screen visible */
                 cc.interior(pos, { fov: 72 });
+                /* Show CSS3D screen */
+                if (this._css3dScreenEl) this._css3dScreenEl.style.display = 'block';
                 break;
 
             case 4: /* En Route — interior follow pod */
@@ -294,20 +360,23 @@ export class WebScrollRenderer {
                 break;
 
             case 5: /* End — pull back */
-                /* Restore AV body to opaque */
+                /* Fade AV body back to opaque, restore accent stripe */
                 if (this._avBodyMesh) {
-                    const m = this._avBodyMesh.material;
-                    m.side        = THREE.FrontSide;
-                    m.transparent = false;
-                    m.opacity     = 1;
-                    m.needsUpdate = true;
+                    this._avBodyMesh.material.side = THREE.FrontSide;
+                    this._avBodyMesh.material.needsUpdate = true;
                 }
+                if (this._avStripeMesh) this._avStripeMesh.visible = true;
+                /* Hide CSS3D screen */
+                if (this._css3dScreenEl) this._css3dScreenEl.style.display = 'none';
+                this._avFadeTarget = 1.0;
                 this.camera.near = 0.1;
                 this.camera.updateProjectionMatrix();
                 cc.pullBack();
                 break;
 
             default:
+                /* Hide CSS3D screen for any other section (0, 1, 4) */
+                if (this._css3dScreenEl) this._css3dScreenEl.style.display = 'none';
                 break;
         }
     }
@@ -342,11 +411,11 @@ export class WebScrollRenderer {
         sun.position.set(100, 250, 80);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
-        sun.shadow.camera.near   = 1;
-        sun.shadow.camera.far    = 600;
-        sun.shadow.camera.left   = -350;
-        sun.shadow.camera.right  =  350;
-        sun.shadow.camera.top    =  350;
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 600;
+        sun.shadow.camera.left = -350;
+        sun.shadow.camera.right = 350;
+        sun.shadow.camera.top = 350;
         sun.shadow.camera.bottom = -350;
         this.scene.add(sun);
 
@@ -391,9 +460,26 @@ export class WebScrollRenderer {
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(W, H, false);
         this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
-        this.renderer.toneMapping       = THREE.ACESFilmicToneMapping;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.1;
+
+        /* CSS3DRenderer — overlaid on top of the WebGL canvas in the same parent */
+        const css = new CSS3DRenderer();
+        css.setSize(W, H);
+        css.domElement.style.position = 'absolute';
+        css.domElement.style.top = '0';
+        css.domElement.style.left = '0';
+        css.domElement.style.pointerEvents = 'none'; // pass scroll/pointer through
+        const parent = this.canvas.parentElement;
+        if (parent) {
+            if (getComputedStyle(parent).position === 'static') {
+                parent.style.position = 'relative';
+            }
+            parent.appendChild(css.domElement);
+        }
+        this._css3dRenderer = css;
+        this._css3dScene = new THREE.Scene();
 
         this._resizeHandler = () => {
             const W = window.innerWidth;
@@ -401,22 +487,23 @@ export class WebScrollRenderer {
             this.camera.aspect = W / H;
             this.camera.updateProjectionMatrix();
             this.renderer.setSize(W, H, false);
+            this._css3dRenderer?.setSize(W, H);
         };
         window.addEventListener('resize', this._resizeHandler);
     }
 
     _buildAVPod(pos) {
         const pod = new THREE.Group();
-        pod.name  = 'avPod';
+        pod.name = 'avPod';
 
         /* Body */
         const bodyGeo = new THREE.CapsuleGeometry(1.5, 3.0, 8, 20);
         const bodyMat = new THREE.MeshPhysicalMaterial({
-            color:       0xDDE8F5,
-            metalness:   0.2,
-            roughness:   0.15,
-            transparent: true,
-            opacity:     0.97,
+            color: 0xDDE8F5,
+            metalness: 0.2,
+            roughness: 0.15,
+            transparent: false,
+            opacity: 1.0,
         });
         const body = new THREE.Mesh(bodyGeo, bodyMat);
         body.rotation.x = -Math.PI / 2;
@@ -428,12 +515,13 @@ export class WebScrollRenderer {
         /* Accent stripe */
         const stripeGeo = new THREE.CapsuleGeometry(1.52, 3.05, 4, 20);
         const stripeMat = new THREE.MeshBasicMaterial({ color: 0x5457E5 });
-        const stripe    = new THREE.Mesh(stripeGeo, stripeMat);
+        const stripe = new THREE.Mesh(stripeGeo, stripeMat);
         stripe.rotation.x = -Math.PI / 2;
         stripe.position.y = 1.5;
         stripe.scale.set(0.04, 0.04, 1);
         pod.add(stripe);
         this._avStripeMesh = stripe;
+        stripe.visible = false;  // hidden — clips through interior camera
 
         /* Wheels */
         const wGeo = new THREE.TorusGeometry(0.44, 0.16, 6, 18);
@@ -445,18 +533,42 @@ export class WebScrollRenderer {
             pod.add(w);
         });
 
-        /* Front screen */
-        const screen = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.1, 0.7),
-            new THREE.MeshBasicMaterial({ color: 0x1A3AFF, side: THREE.DoubleSide }),
-        );
-        screen.position.set(0, 1.6, -1.5);
-        screen.rotation.y = Math.PI;
-        screen.name = 'avScreen';
-        pod.add(screen);
+        /* ── Floating side screens (no center screen) ──────────────────────
+           Two independent flat panels, same size as the original centre screen
+           (1.1 × 0.7), floating to the left and right of the passenger's view
+           and angled ~35° inward so they face the seat.
+           No front/back screen — avoids visual clutter behind Sarah.
+        ─────────────────────────────────────────────────────────────────── */
+        const scrGeo = new THREE.PlaneGeometry(1.1, 0.7); // centre
+        const sideGeo = new THREE.PlaneGeometry(0.72, 0.7); // side screens — narrower
+        const scrMat = new THREE.MeshBasicMaterial({ color: 0x1A3AFF, side: THREE.DoubleSide });
+
+        /* Centre screen — straight ahead, between the two side panels */
+        const centreScreen = new THREE.Mesh(scrGeo, scrMat.clone());
+        centreScreen.position.set(0, 1.6, -1.3);
+        centreScreen.rotation.y = Math.PI; // faces passenger straight-on
+        centreScreen.name = 'avScreen';
+        pod.add(centreScreen);
+        this._avScreenFront = centreScreen;
+
+        /* Left screen — shifted out to ±1.15 to leave room for centre */
+        const leftScreen = new THREE.Mesh(sideGeo, scrMat.clone());
+        leftScreen.position.set(-1.15, 1.6, -0.9);
+        leftScreen.rotation.y = Math.PI + Math.PI * 0.19; // angled ~35° inward
+        leftScreen.name = 'avScreenLeft';
+        pod.add(leftScreen);
+        this._avScreenLeft = leftScreen;
+
+        /* Right screen — mirror */
+        const rightScreen = new THREE.Mesh(sideGeo, scrMat.clone());
+        rightScreen.position.set(1.15, 1.6, -0.9);
+        rightScreen.rotation.y = Math.PI - Math.PI * 0.19; // angled ~35° inward
+        rightScreen.name = 'avScreenRight';
+        pod.add(rightScreen);
+        this._avScreenRight = rightScreen;
 
         /* Seats */
-        const seatMat    = new THREE.MeshLambertMaterial({ color: 0x16192E });
+        const seatMat = new THREE.MeshLambertMaterial({ color: 0x16192E });
         const cushionMat = new THREE.MeshLambertMaterial({ color: 0x1E2244 });
         [[-0.52], [0.52]].forEach(([sx]) => {
             const base = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.10, 0.54), seatMat);
@@ -475,6 +587,32 @@ export class WebScrollRenderer {
         glow.position.set(0, 1.5, 0);
         pod.add(glow);
 
+        /* ── CSS3D centre screen — HTML overlay positioned at the screen mesh ──
+           1100 × 700 CSS-px div, scaled × 0.001 = 1.1 × 0.7 Three.js units.
+           World position is updated after the city loads (real avPos known).
+           Hidden by default; shown only for interior sections 2–3.
+        ───────────────────────────────────────────────────── */
+        if (this._css3dScene) {
+            const el = document.createElement('div');
+            el.style.width = '1100px';
+            el.style.height = '700px';
+            el.style.background = 'rgba(8, 14, 44, 0.92)';
+            el.style.borderRadius = '14px';
+            el.style.overflow = 'hidden';
+            el.style.display = 'none';        // starts hidden
+            el.style.pointerEvents = 'auto';       // clicks work inside
+            el.style.boxSizing = 'border-box';
+            this._css3dScreenEl = el;
+
+            const obj = new CSS3DObject(el);
+            /* Initial position: use the placeholder avPos (corrected post-city-load) */
+            obj.position.set(pos.x, pos.y + 1.6, pos.z - 1.3);
+            obj.rotation.y = 0; // faces +Z toward the passenger camera
+            obj.scale.setScalar(0.001);
+            this._css3dScene.add(obj);
+            this._css3dScreenObj = obj;
+        }
+
         pod.position.copy(pos);
         this.scene.add(pod);
         this._avPod = pod;
@@ -484,7 +622,7 @@ export class WebScrollRenderer {
         /* Procedural fallback — simple coloured boxes */
         const mat = new THREE.MeshLambertMaterial({ color: 0x3355aa });
         for (let i = 0; i < 20; i++) {
-            const h   = 8 + Math.random() * 20;
+            const h = 8 + Math.random() * 20;
             const box = new THREE.Mesh(new THREE.BoxGeometry(8, h, 8), mat);
             box.position.set(
                 (Math.random() - 0.5) * 240,
@@ -502,7 +640,26 @@ export class WebScrollRenderer {
             this.camCtrl?.update(delta);
             this.charCtrl?.update(delta);
             this._avCtrl?.update(delta);
+
+            /* Smooth AV body opacity lerp toward target */
+            if (this._avBodyMesh) {
+                const diff = this._avFadeTarget - this._avFadeCurrent;
+                if (Math.abs(diff) > 0.002) {
+                    this._avFadeCurrent += diff * Math.min(delta * 1.2, 1);
+                    const m = this._avBodyMesh.material;
+                    m.opacity = this._avFadeCurrent;
+                    m.transparent = this._avFadeCurrent < 0.99;
+                    if (this._avFadeCurrent >= 0.99) m.side = THREE.FrontSide;
+                    m.needsUpdate = true;
+                }
+            }
+
             this.renderer.render(this.scene, this.camera);
+
+            /* CSS3D pass — same camera, separate scene */
+            if (this._css3dRenderer && this._css3dScene) {
+                this._css3dRenderer.render(this._css3dScene, this.camera);
+            }
         };
         tick();
     }
