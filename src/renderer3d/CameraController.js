@@ -114,7 +114,9 @@ export class CameraController {
         this._tPos.set(podPos.x, podPos.y + 1.7, podPos.z + 0.6);
         this._tLookAt.set(podPos.x, podPos.y + 1.5, podPos.z - 2.5);
         this._tFov = cfg.fov || 80;
-        this._alpha = 0.06;  // faster snap into interior
+        /* alpha controls transition speed — callers can pass a slow value for
+           a cinematic fly-in, or leave it default for a quick settle */
+        this._alpha = cfg.alpha ?? 0.06;
     }
 
     /**

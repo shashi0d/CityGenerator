@@ -12,67 +12,68 @@
 import React, {
     useState, useRef, useEffect, useCallback,
 } from 'react';
+import { createPortal } from 'react-dom';
 import styles from './WebPage.module.css';
 import { WebScrollRenderer } from '../renderer3d/WebScrollRenderer.js';
 import RouteScheduler from '../ui/RouteScheduler.jsx';
-import VideoPanel     from '../ui/VideoPanel.jsx';
-import LMSPanel       from '../ui/LMSPanel.jsx';
+import VideoPanel from '../ui/VideoPanel.jsx';
+import LMSPanel from '../ui/LMSPanel.jsx';
 
 /* ── Story data ───────────────────────────────────────────────────────── */
 
 const CITY_LOCATIONS = [
-    { id: 'pantry', name: 'Smart Pantry',  emoji: '🛒', type: 'Grocery & Meals'    },
-    { id: 'gym',    name: 'Wellness Hub',   emoji: '🏋️', type: 'Fitness & Wellbeing' },
-    { id: 'office', name: 'Career Hub',     emoji: '💼', type: 'Job Coaching'        },
-    { id: 'school', name: 'Lincoln School', emoji: '🏫', type: 'Kids Pickup'         },
-    { id: 'cafe',   name: 'Community Café', emoji: '☕', type: 'Video Conferencing'  },
+    { id: 'pantry', name: 'Smart Pantry', emoji: '🛒', type: 'Grocery & Meals' },
+    { id: 'gym', name: 'Wellness Hub', emoji: '🏋️', type: 'Fitness & Wellbeing' },
+    { id: 'office', name: 'Career Hub', emoji: '💼', type: 'Job Coaching' },
+    { id: 'school', name: 'Lincoln School', emoji: '🏫', type: 'Kids Pickup' },
+    { id: 'cafe', name: 'Community Café', emoji: '☕', type: 'Video Conferencing' },
 ];
 
 const STOP_META = {
     pantry: {
-        title:  'Smart Pantry',
-        desc:   'Sarah picks up her weekly meal kit and fresh produce — pre-ordered during the ride. The pantry system packed her items before arrival. No queue, no waiting.',
+        title: 'Smart Pantry',
+        desc: 'Sarah picks up her weekly meal kit and fresh produce — pre-ordered during the ride. The pantry system packed her items before arrival. No queue, no waiting.',
         action: null,
-        color:  '#D97706',
-        icon:   '🛒',
+        color: '#D97706',
+        icon: '🛒',
     },
     gym: {
-        title:  'Wellness Hub',
-        desc:   'A 30-minute fitness session while the AV waits nearby. The pod monitors her biometrics and adjusts the afternoon schedule around her cooldown window.',
+        title: 'Wellness Hub',
+        desc: 'A 30-minute fitness session while the AV waits nearby. The pod monitors her biometrics and adjusts the afternoon schedule around her cooldown window.',
         action: null,
-        color:  '#16A34A',
-        icon:   '🏋️',
+        color: '#16A34A',
+        icon: '🏋️',
     },
     office: {
-        title:  'Career Hub',
-        desc:   "Sarah's job coach joins via video from the AV pod bay. Progress on her RN application is reviewed, a new interview slot booked, and CV updated — all in one session.",
+        title: 'Career Hub',
+        desc: "Sarah's job coach joins via video from the AV pod bay. Progress on her RN application is reviewed, a new interview slot booked, and CV updated — all in one session.",
         action: 'job-coaching',
-        color:  '#5457E5',
-        icon:   '💼',
+        color: '#5457E5',
+        icon: '💼',
     },
     school: {
-        title:  'Lincoln School',
-        desc:   'The kids board the AV at dismissal. Seat configurations adjust automatically. The route recalculates around after-school activities and dinner preferences.',
+        title: 'Lincoln School',
+        desc: 'The kids board the AV at dismissal. Seat configurations adjust automatically. The route recalculates around after-school activities and dinner preferences.',
         action: null,
-        color:  '#7C3AED',
-        icon:   '🏫',
+        color: '#7C3AED',
+        icon: '🏫',
     },
     cafe: {
-        title:  'Community Café',
-        desc:   'Sarah joins a team video call from the café AV bay. Fresh coffee is waiting — ordered three minutes before arrival. The call ends just as she finishes her cup.',
+        title: 'Community Café',
+        desc: 'Sarah joins a team video call from the café AV bay. Fresh coffee is waiting — ordered three minutes before arrival. The call ends just as she finishes her cup.',
         action: 'video-conferencing',
-        color:  '#0E9FA6',
-        icon:   '☕',
+        color: '#0E9FA6',
+        icon: '☕',
     },
 };
 
 const SERVICES = [
-    { icon: '🎓', title: 'Learning Hub',      desc: 'Nursing diploma modules between stops.',     color: '#5457E5' },
-    { icon: '📹', title: 'Video Conferencing', desc: 'Join calls and check-ins from the pod.',     color: '#0E9FA6' },
-    { icon: '🛒', title: 'Smart Pantry',       desc: 'Order groceries for pickup along the route.', color: '#D97706' },
-    { icon: '💼', title: 'Career Coaching',    desc: 'Live advisor sessions while en route.',       color: '#7C3AED' },
-    { icon: '🏋️', title: 'Wellness Planning',  desc: 'Track goals, schedule sessions dynamically.', color: '#16A34A' },
-    { icon: '👶', title: 'Family Routing',     desc: 'Pick up kids and adapt in real time.',        color: '#DB2777' },
+    { icon: '🎓', title: 'Learning Hub', desc: 'Nursing diploma modules between stops.', color: '#5457E5' },
+    { icon: '📹', title: 'Video Conferencing', desc: 'Join calls and check-ins from the pod.', color: '#0E9FA6' },
+    { icon: '🛒', title: 'Smart Pantry', desc: 'Order groceries for pickup along the route.', color: '#D97706' },
+    { icon: '💼', title: 'Career Coaching', desc: 'Live advisor sessions while en route.', color: '#7C3AED' },
+    { icon: '🏋️', title: 'Wellness Planning', desc: 'Track goals, schedule sessions dynamically.', color: '#16A34A' },
+    { icon: '👶', title: 'Family Routing', desc: 'Pick up kids and adapt in real time.', color: '#DB2777' },
 ];
 
 /**
@@ -88,18 +89,19 @@ const CHAPTERS = [
 /* ── Main Component ───────────────────────────────────────────────────── */
 
 export function WebPage() {
-    const canvasRef       = useRef(null);
-    const rendererRef     = useRef(null);
-    const blockRefs       = useRef([]);
+    const canvasRef = useRef(null);
+    const rendererRef = useRef(null);
+    const blockRefs = useRef([]);
     const activeSectionRef = useRef(0);   // avoids stale-closure in scroll handler
 
-    const [status,        setStatus]        = useState('loading');
-    const [loadMsg,       setLoadMsg]       = useState('Initialising…');
+    const [status, setStatus] = useState('loading');
+    const [loadMsg, setLoadMsg] = useState('Initialising…');
     const [activeSection, setActiveSection] = useState(0);
-    const [route,         setRoute]         = useState(null);
-    const [openModal,     setOpenModal]     = useState(null);
-    const [scrollPct,     setScrollPct]     = useState(0);
-    const [isDragging,    setIsDragging]    = useState(false);
+    const [route, setRoute] = useState(null);
+    const [openModal, setOpenModal] = useState(null);
+    const [scrollPct, setScrollPct] = useState(0);
+    const [isDragging, setIsDragging] = useState(false);
+    const [screenPortalTarget, setScreenPortalTarget] = useState(null); // CSS3D screen div
     const dragStart = useRef({ x: 0, y: 0 });
 
     /* ── Init renderer ─────────────────────────────────────────────────── */
@@ -107,8 +109,16 @@ export function WebPage() {
         if (!canvasRef.current) return;
         const r = new WebScrollRenderer(canvasRef.current, {
             onLoading: (msg) => setLoadMsg(msg),
-            onReady:   ()    => setStatus('ready'),
-            onError:   ()    => setStatus('error'),
+            onReady: () => {
+                setStatus('ready');
+                /* Re-apply the current section after init completes. */
+                r._section = -1;
+                r.setSection(activeSectionRef.current);
+                /* Capture the CSS3D screen element for portaling */
+                const el = r.getScreenDomElement();
+                if (el) setScreenPortalTarget(el);
+            },
+            onError: () => setStatus('error'),
         });
         rendererRef.current = r;
         r.init().catch(() => setStatus('error'));
@@ -123,23 +133,23 @@ export function WebPage() {
 
         const prev = {
             htmlOverflow: html.style.overflow,
-            htmlHeight:   html.style.height,
+            htmlHeight: html.style.height,
             bodyOverflow: body.style.overflow,
-            bodyHeight:   body.style.height,
-            rootHeight:   root?.style.height ?? '',
+            bodyHeight: body.style.height,
+            rootHeight: root?.style.height ?? '',
         };
 
         html.style.overflow = 'auto';
-        html.style.height   = 'auto';
+        html.style.height = 'auto';
         body.style.overflow = 'auto';
-        body.style.height   = 'auto';
+        body.style.height = 'auto';
         if (root) root.style.height = 'auto';
 
         return () => {
             html.style.overflow = prev.htmlOverflow;
-            html.style.height   = prev.htmlHeight;
+            html.style.height = prev.htmlHeight;
             body.style.overflow = prev.bodyOverflow;
-            body.style.height   = prev.bodyHeight;
+            body.style.height = prev.bodyHeight;
             if (root) root.style.height = prev.rootHeight;
         };
     }, []);
@@ -149,7 +159,7 @@ export function WebPage() {
         const onScroll = () => {
             /* Progress bar */
             const scrollY = window.scrollY;
-            const totalH  = document.documentElement.scrollHeight - window.innerHeight;
+            const totalH = document.documentElement.scrollHeight - window.innerHeight;
             setScrollPct(totalH > 0 ? Math.min(100, (scrollY / totalH) * 100) : 0);
 
             /* Section detection:
@@ -202,7 +212,7 @@ export function WebPage() {
     const handleRouteStart = (ids) => {
         setRoute(ids);
         rendererRef.current?.startRoute(ids, {
-            onArriveStop:    () => {},
+            onArriveStop: () => { },
             onRouteComplete: () => { scrollToSection(5); },
         });
         setTimeout(() => scrollToSection(4), 600);
@@ -222,6 +232,36 @@ export function WebPage() {
                 onPointerLeave={onPointerUp}
                 style={{ pointerEvents: isInteriorSection ? 'auto' : 'none' }}
             />
+
+            {/* CSS3D screen portal — RouteScheduler rendered into the AV centre screen in 3D */}
+            {screenPortalTarget && createPortal(
+                <div style={{
+                    width: '100%', height: '100%',
+                    display: 'flex', flexDirection: 'column',
+                    padding: '32px',
+                    fontFamily: 'Inter, system-ui, sans-serif',
+                    color: '#e8eeff',
+                    boxSizing: 'border-box',
+                    background: 'linear-gradient(160deg, rgba(12,20,60,0.98) 0%, rgba(20,30,80,0.96) 100%)',
+                }}>
+                    <div style={{ marginBottom: '18px' }}>
+                        <div style={{ fontSize: '11px', letterSpacing: '0.15em', color: '#6c8aff', textTransform: 'uppercase', marginBottom: '6px' }}>AV-α7 · Route Planner</div>
+                        <div style={{ fontSize: '22px', fontWeight: 700 }}>Build Sarah's day.</div>
+                    </div>
+                    {route ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '12px' }}>
+                            <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#22c55e', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px' }}>✓</div>
+                            <div>
+                                <div style={{ fontWeight: 600, fontSize: '15px' }}>Route confirmed</div>
+                                <div style={{ fontSize: '13px', color: '#8fa3cc' }}>{route.length} stops · Est. {route.length * 12} min</div>
+                            </div>
+                        </div>
+                    ) : (
+                        <RouteScheduler locations={CITY_LOCATIONS} onStart={handleRouteStart} />
+                    )}
+                </div>,
+                screenPortalTarget,
+            )}
 
             {/* Loading overlay */}
             {status === 'loading' && (
@@ -293,8 +333,8 @@ export function WebPage() {
                                 <div className={styles.cityStats}>
                                     <CityStatItem num="5,000+" label="AV Pods" />
                                     <CityStatItem num="24 / 7" label="Service" />
-                                    <CityStatItem num="0 kg"   label="CO₂" />
-                                    <CityStatItem num="128"    label="City services" />
+                                    <CityStatItem num="0 kg" label="CO₂" />
+                                    <CityStatItem num="128" label="City services" />
                                 </div>
 
                                 <div className={styles.howItWorks}>
@@ -546,10 +586,10 @@ export function WebPage() {
 
                                 {route && (
                                     <div className={styles.statsRow}>
-                                        <StatItem num={route.length}              label="Stops"   />
+                                        <StatItem num={route.length} label="Stops" />
                                         <StatItem num={`${route.length * 12} min`} label="Journey" />
-                                        <StatItem num="0 kg"                       label="CO₂"    />
-                                        <StatItem num="1"                          label="Day"     />
+                                        <StatItem num="0 kg" label="CO₂" />
+                                        <StatItem num="1" label="Day" />
                                     </div>
                                 )}
 
@@ -558,7 +598,7 @@ export function WebPage() {
                                 </p>
 
                                 <div className={styles.endCta}>
-                                    <a href="/3d"      className={styles.ctaPrimary}>▶ Experience in 3D</a>
+                                    <a href="/3d" className={styles.ctaPrimary}>▶ Experience in 3D</a>
                                     <a href="/builder" className={styles.ctaSecondary}>Edit Story →</a>
                                 </div>
 
@@ -580,7 +620,7 @@ export function WebPage() {
                 >
                     <div className={styles.modalWrap} onClick={e => e.stopPropagation()}>
                         {openModal === 'video-conferencing' && <VideoPanel onClose={() => setOpenModal(null)} />}
-                        {openModal === 'job-coaching'       && <LMSPanel   onClose={() => setOpenModal(null)} />}
+                        {openModal === 'job-coaching' && <LMSPanel onClose={() => setOpenModal(null)} />}
                     </div>
                 </div>
             )}
@@ -638,7 +678,7 @@ function TimelineStop({ icon, color, title, desc, index, action, onAction, isFir
                         style={{ '--btn-color': color }}
                         onClick={onAction}
                     >
-                        {action === 'job-coaching'       && '📚 Open Learning Module'}
+                        {action === 'job-coaching' && '📚 Open Learning Module'}
                         {action === 'video-conferencing' && '📹 Join Video Call'}
                     </button>
                 )}
