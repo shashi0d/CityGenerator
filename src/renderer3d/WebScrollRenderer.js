@@ -523,15 +523,8 @@ export class WebScrollRenderer {
         this._avStripeMesh = stripe;
         stripe.visible = false;  // hidden — clips through interior camera
 
-        /* Wheels */
-        const wGeo = new THREE.TorusGeometry(0.44, 0.16, 6, 18);
-        const wMat = new THREE.MeshLambertMaterial({ color: 0x1A1A2E });
-        [[-0.8, -1.9], [0.8, -1.9], [-0.8, 1.9], [0.8, 1.9]].forEach(([x, z]) => {
-            const w = new THREE.Mesh(wGeo, wMat);
-            w.rotation.y = Math.PI / 2;
-            w.position.set(x, 0.44, z);
-            pod.add(w);
-        });
+
+
 
         /* ── Floating side screens (no center screen) ──────────────────────
            Two independent flat panels, same size as the original centre screen
