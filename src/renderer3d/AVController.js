@@ -180,104 +180,116 @@ export class AVController {
 
     update(delta) {
         if (!this._driving) return;
+
+        /* ── Cache wheel meshes on first update (avoids per-frame traverse) ── */
+        if (!this._wheelMeshes) {
+            this._wheelMeshes = [];
+            this.mesh.traverse(child => {
+                if (child.isMesh && child.name?.startsWith('wheel')) {
+                    this._wheelMeshes.push(child);
+                }
+            });
+        }
+
+        /* ── Advance position using a distance-budget loop ─────────────────
+           Instead of returning when a waypoint boundary is crossed, we carry
+           leftover distance into the next segment within the SAME frame.
+           This means mesh.position is ALWAYS written this frame — no frozen frame.
+        ─────────────────────────────────────────────────────────────────── */
+        let distLeft = AV_SPEED * delta;
+
+        while (distLeft > 0 && this._wpIndex < this._waypoints.length - 1) {
+            const from = this._waypoints[this._wpIndex];
+            const to = this._waypoints[this._wpIndex + 1];
+            const dx = to.x - from.x;
+            const dz = to.z - from.z;
+            const segLen = Math.sqrt(dx * dx + dz * dz);
+
+            if (segLen < 0.001) { this._wpIndex++; continue; }
+
+            /* Distance remaining on the current segment */
+            const remain = segLen * (1 - this._progress);
+
+            if (distLeft >= remain) {
+                /* Cross into next waypoint */
+                distLeft -= remain;
+                this._progress = 0;
+                this._wpIndex++;
+
+                for (const marker of this._stopMarkers) {
+                    if (marker.waypointIndex === this._wpIndex) {
+                        this._cb.onArriveStop?.(marker.locationId);
+                    }
+                }
+            } else {
+                /* Move within current segment */
+                this._progress += distLeft / segLen;
+                distLeft = 0;
+            }
+        }
+
+        /* ── Route complete ── */
         if (this._wpIndex >= this._waypoints.length - 1) {
+            const last = this._waypoints[this._waypoints.length - 1];
+            this.mesh.position.set(last.x, 0, last.z);
             this._driving = false;
             this._cb.onComplete?.();
             return;
         }
 
+        /* ── Compute world position for the current segment ── */
         const from = this._waypoints[this._wpIndex];
         const to = this._waypoints[this._wpIndex + 1];
         const dx = to.x - from.x;
         const dz = to.z - from.z;
         const segLen = Math.sqrt(dx * dx + dz * dz);
-
-        if (segLen < 0.001) { this._wpIndex++; return; }
-
-        this._progress += (AV_SPEED * delta) / segLen;
-
-        /* Check if we arrived at a named stop */
-        if (this._progress >= 1) {
-            this._progress = 0;
-            this._wpIndex++;
-
-            for (const marker of this._stopMarkers) {
-                if (marker.waypointIndex === this._wpIndex) {
-                    this._cb.onArriveStop?.(marker.locationId);
-                }
-            }
-            return;
-        }
-
-        /* ── Dodge Logic ── */
-        // Calculate forward and right vectors for the current road segment
         const fwdX = dx / segLen;
         const fwdZ = dz / segLen;
-        // Right vector is perpendicular (+X goes to -Z, +Z goes to +X)
         const rightX = fwdZ;
         const rightZ = -fwdX;
 
-        // Mathematical center of the lane for the AV's current progress
         const basePathX = from.x + dx * this._progress;
         const basePathZ = from.z + dz * this._progress;
 
+        /* ── Dodge Logic ──────────────────────────────────────────────── */
         let targetDodge = 0;
-
-        // Check if there's a vehicle blocking the path
         if (this._obstacles) {
             for (const obs of this._obstacles) {
-                // Vector from AV to obstacle
                 const ox = obs.x - basePathX;
                 const oz = obs.z - basePathZ;
-
-                // Project onto AV's forward and right vectors
                 const distFwd = ox * fwdX + oz * fwdZ;
                 const distRight = ox * rightX + oz * rightZ;
-
-                // If obstacle is ahead (0 to 35 units) and in our lane (lateral dist < 4)
                 if (distFwd > 0 && distFwd < 35 && Math.abs(distRight) < 4) {
-                    // It's blocking us. Smoothly shift to the adjacent lane.
-                    // If it's slightly right, dodge left. Otherwise dodge right.
                     targetDodge = distRight >= 0 ? -6.5 : 6.5;
-                    break; // Just dodge the first one we find
+                    break;
                 }
             }
         }
-
-        // Smoothly interpolate current dodge offset towards the target
-        // A factor of 2.5 takes ~0.5s to change lanes
         const dodgeVel = (targetDodge - this._dodgeOffset) * 2.5;
         this._dodgeOffset += dodgeVel * delta;
 
-        /* Interpolate position including the lateral dodge offset */
+        /* ── Position ── */
         this.mesh.position.set(
             basePathX + rightX * this._dodgeOffset,
             0,
             basePathZ + rightZ * this._dodgeOffset,
         );
 
-        /* Face actual direction of travel (forward speed + lateral dodge velocity) */
+        /* ── Rotation ── */
         const moveX = fwdX * AV_SPEED + rightX * dodgeVel;
         const moveZ = fwdZ * AV_SPEED + rightZ * dodgeVel;
-
         if (Math.abs(moveX) > 0.001 || Math.abs(moveZ) > 0.001) {
             this.mesh.rotation.y = Math.atan2(moveX, moveZ) + Math.PI;
             const len = Math.sqrt(moveX * moveX + moveZ * moveZ);
-            if (!this.mesh.userData.direction) {
-                this.mesh.userData.direction = { x: 0, y: 0, z: 0 };
-            }
+            if (!this.mesh.userData.direction) this.mesh.userData.direction = { x: 0, y: 0, z: 0 };
             this.mesh.userData.direction.x = moveX / len;
             this.mesh.userData.direction.y = 0;
             this.mesh.userData.direction.z = moveZ / len;
         }
 
-        /* Spin wheels */
+        /* ── Wheel spin (cached — no traverse per frame) ── */
         this._wheelAngle += delta * AV_SPEED * 0.5;
-        this.mesh.traverse(child => {
-            if (child.isMesh && child.name?.startsWith('wheel')) {
-                child.rotation.x = this._wheelAngle;
-            }
-        });
+        for (const w of this._wheelMeshes) w.rotation.x = this._wheelAngle;
     }
 
     /* ─────────────────────────────────────────────────────────────────
