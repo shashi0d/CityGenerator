@@ -11,6 +11,7 @@ import { TrafficSystem } from '../world/TrafficSystem.js';
 import { PedestrianSystem } from '../world/PedestrianSystem.js';
 import { DrivingController } from '../world/DrivingController.js';
 import { measureSurfaces } from '../world/measureSurfaces.js';
+import { auditCity } from '../world/auditCity.js';
 import styles from './ExplorePage.module.css';
 
 /**
@@ -182,7 +183,10 @@ export function ExplorePage() {
                 };
 
                 // Handy for debugging in the browser console (dev server only)
-                if (import.meta.env.DEV) window.__explore = { scene, camera, controls, layout, streamer, traffic, peds, drive, colliders, statics, am };
+                if (import.meta.env.DEV) window.__explore = {
+                    scene, camera, controls, layout, builder, streamer, traffic, peds, drive, colliders, statics, am,
+                    audit: opts => auditCity(layout, builder, am, opts),
+                };
 
                 setReady(true);
                 setStatus('');

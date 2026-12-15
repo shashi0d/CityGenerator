@@ -84,6 +84,12 @@
         "road_special": [
           "Road_Manhole_1"
         ]
+      },
+      "stopLineAsset": "Road_Stopline_2",
+      "trafficLightChance": 1,
+      "courtyards": {
+        "parking": 0.45,
+        "park": 0.35
       }
     },
     "roles": {
@@ -147,6 +153,12 @@
         "collider": "box"
       },
       "barrier": {
+        "collider": "box"
+      },
+      "car": {
+        "collider": "box"
+      },
+      "truck": {
         "collider": "box"
       }
     },

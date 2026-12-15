@@ -31,6 +31,12 @@ export class BlockBuilder {
         this.density = gen.density || {};
         this.roleIds = new Map();
         this.buildings = am.getAssetsByRole('building').filter(a => a.dimensions);
+        const w = gen.world || {};
+        this.stopLine = w.stopLineAsset && am.getModel(w.stopLineAsset) ? w.stopLineAsset : null;
+        this.lightChance = w.trafficLightChance ?? 1;
+        this.courtyards = w.courtyards || { parking: 0.45, park: 0.35 };
+        this.parkedCars = ['car', 'truck'].flatMap(r => am.getAssetsByRole(r))
+            .filter(a => a.dimensions && a.dimensions.x < 8.5);
     }
 
     /** Loaded asset ids for a role, narrowed by world.assetsByRole if set. */
@@ -66,7 +72,11 @@ export class BlockBuilder {
         const nx = Math.round((X1 - X - 2 * E) / L.segW);
         for (let s = 0; s < nx; s++) {
             const sx = X + E + L.segW / 2 + s * L.segW;
-            this._put(ctx, this._roadPiece(rand), sx, Z, HALF_PI);
+            // Approach tiles carry the stop bar for traffic entering the
+            // junction at that end (tile's bar sits at its local +Z end)
+            if (this.stopLine && s === nx - 1) this._put(ctx, this.stopLine, sx, Z, HALF_PI);
+            else if (this.stopLine && s === 0) this._put(ctx, this.stopLine, sx, Z, -HALF_PI);
+            else this._put(ctx, this._roadPiece(rand), sx, Z, HALF_PI);
         }
         this._streetFurniture(ctx, X + E, X1 - E, Z, 'x');
 
@@ -74,7 +84,9 @@ export class BlockBuilder {
         const nz = Math.round((Z1 - Z - 2 * E) / L.segW);
         for (let s = 0; s < nz; s++) {
             const sz = Z + E + L.segW / 2 + s * L.segW;
-            this._put(ctx, this._roadPiece(rand), X, sz, 0);
+            if (this.stopLine && s === nz - 1) this._put(ctx, this.stopLine, X, sz, 0);
+            else if (this.stopLine && s === 0) this._put(ctx, this.stopLine, X, sz, Math.PI);
+            else this._put(ctx, this._roadPiece(rand), X, sz, 0);
         }
         this._streetFurniture(ctx, Z + E, Z1 - E, X, 'z');
 
@@ -114,7 +126,8 @@ export class BlockBuilder {
     _trafficLights(ctx, X, Z) {
         const ids = this.ids('traffic_light');
         if (!ids.length) return;
-        const chance = this.density.trafficLight ?? 0.6;
+        // Every signalled approach gets a light (world.trafficLightChance)
+        const chance = this.lightChance;
         const o = this.layout.curb + 1.6;
         // One per approach, on its near-right corner, arm reaching over the lanes
         // (right-hand traffic). Model arm points along local +X.
@@ -187,13 +200,20 @@ export class BlockBuilder {
                     used.push(t);
                 }
             }
-            // Bus/tram shelter mid-block, set back onto the verge
+            // Bus/tram shelter mid-block, on the verge between kerb and
+            // facades: long side along the road, clear of the walking line
             if (side > 0 && len > 60 && rand() < (d.busStop ?? 0.3)) {
                 const t = len / 2;
-                if (free(t, 6)) {
-                    const p = at(t, side, 1.8);
-                    const rot = axis === 'x' ? HALF_PI : 0;
-                    this._put(ctx, pick(rand, this.ids('shelter')), p.x, p.z, rot);
+                const id = pick(rand, this.ids('shelter'));
+                const dim = id && this.am.getAsset(id).dimensions;
+                if (dim && free(t, Math.max(dim.x, dim.z) / 2 + 2)) {
+                    const longX = dim.x >= dim.z;
+                    const depth = longX ? dim.z : dim.x;
+                    const p = at(t, side, depth / 2 + 0.3);
+                    let rot = longX ? 0 : HALF_PI;          // long side along world X
+                    if (axis === 'z') rot += HALF_PI;       // ...or along world Z
+                    this._put(ctx, id, p.x, p.z, rot);
+                    used.push(t);
                 }
             }
         }
@@ -208,31 +228,94 @@ export class BlockBuilder {
         // Rotations: building's front (local +Z) faces the street of its row
         const north = this._row(ctx, x0, x1, maxDepthNS, (t, b) => ({ x: t, z: z0 + b.dimensions.z / 2, rot: Math.PI }));
         const south = this._row(ctx, x0, x1, maxDepthNS, (t, b) => ({ x: t, z: z1 - b.dimensions.z / 2, rot: 0 }));
-        const zs = z0 + north + 2, ze = z1 - south - 2;
-        this._row(ctx, zs, ze, maxDepthEW, (t, b) => ({ x: x0 + b.dimensions.z / 2, z: t, rot: -HALF_PI }));
-        this._row(ctx, zs, ze, maxDepthEW, (t, b) => ({ x: x1 - b.dimensions.z / 2, z: t, rot: HALF_PI }));
+        const zs = z0 + north + 1, ze = z1 - south - 1;
+        const west = this._row(ctx, zs, ze, maxDepthEW, (t, b) => ({ x: x0 + b.dimensions.z / 2, z: t, rot: -HALF_PI }));
+        const east = this._row(ctx, zs, ze, maxDepthEW, (t, b) => ({ x: x1 - b.dimensions.z / 2, z: t, rot: HALF_PI }));
+
+        this._courtyard(ctx, x0 + west + 3, x1 - east - 3, z0 + north + 3, z1 - south - 3);
     }
 
     /**
      * Fill [a,b] with buildings side by side; `place(t, asset)` gives the
      * position for a building centred at t along the row. Returns the deepest
-     * building placed (so side rows can avoid the corners).
+     * building placed (so side rows and the courtyard avoid it).
+     *
+     * Picks only buildings that still fit, never the same model twice in a
+     * row, then spreads the leftover length evenly between the buildings so a
+     * row has no hole at its end.
      */
     _row(ctx, a, b, maxDepth, place) {
         const { rand } = ctx;
-        let cursor = a;
+        const minGap = 0.8;
+        const chosen = [];
+        let used = 0;
+        let prev = null;
+        for (;;) {
+            const room = b - a - used - chosen.length * minGap;
+            let fits = this.buildings.filter(x => x.dimensions.x <= room && x.dimensions.z <= maxDepth);
+            if (fits.length > 1 && prev) fits = fits.filter(x => x.id !== prev);
+            if (!fits.length) break;
+            const asset = fits[Math.floor(rand() * fits.length)];
+            chosen.push(asset);
+            used += asset.dimensions.x;
+            prev = asset.id;
+        }
+        if (!chosen.length) return 0;
+
+        // Justify: equal gaps between buildings, a little at each end
+        const slack = b - a - used;
+        const gap = chosen.length > 1 ? Math.min(slack / (chosen.length - 1 + 0.5), 6) : 0;
+        let cursor = a + (slack - gap * (chosen.length - 1)) / 2;
         let deepest = 0;
-        let misses = 0;
-        while (cursor < b && misses < 12) {
-            const asset = this.buildings[Math.floor(rand() * this.buildings.length)];
-            const w = asset.dimensions.x, dep = asset.dimensions.z;
-            if (cursor + w > b || dep > maxDepth) { misses++; continue; }
-            const p = place(cursor + w / 2, asset);
+        for (const asset of chosen) {
+            const p = place(cursor + asset.dimensions.x / 2, asset);
             this._put(ctx, asset.id, p.x, p.z, p.rot);
-            deepest = Math.max(deepest, dep);
-            cursor += w + 1 + rand() * 2;
-            misses = 0;
+            deepest = Math.max(deepest, asset.dimensions.z);
+            cursor += asset.dimensions.x + gap;
         }
         return deepest;
+    }
+
+    /**
+     * Inside of the block, behind the buildings: a car park, a small park or
+     * a plain yard (seen from above and from the gaps between buildings).
+     */
+    _courtyard(ctx, x0, x1, z0, z1) {
+        const { rand } = ctx;
+        const w = x1 - x0, h = z1 - z0;
+        if (w < 12 || h < 12) return;
+        const r = rand();
+        const c = this.courtyards;
+
+        if (r < c.parking && this.parkedCars.length) {
+            // Rows of nose-in bays along the longer side, aisle in the middle
+            const alongX = w >= h;
+            const len = alongX ? w : h, wid = alongX ? h : w;
+            const bay = 3.6, carLen = 8;
+            const rows = wid >= carLen * 2 + 6 ? 2 : wid >= carLen ? 1 : 0;
+            for (let row = 0; row < rows; row++) {
+                const off = row === 0 ? carLen / 2 : wid - carLen / 2;
+                for (let t = bay / 2; t + bay / 2 <= len; t += bay) {
+                    if (rand() > 0.7) continue; // empty bay
+                    const car = this.parkedCars[Math.floor(rand() * this.parkedCars.length)];
+                    // Cars face +X in model space; point them across the row
+                    const facing = row === 0 ? 1 : -1;
+                    const x = alongX ? x0 + t : x0 + off;
+                    const z = alongX ? z0 + off : z0 + t;
+                    const rot = alongX ? (facing > 0 ? -HALF_PI : HALF_PI) : (facing > 0 ? 0 : Math.PI);
+                    this._put(ctx, car.id, x, z, rot + (rand() - 0.5) * 0.06);
+                }
+            }
+        } else if (r < c.parking + c.park) {
+            // Loose grid of trees
+            const trees = this.ids('tree');
+            for (let x = x0 + 4; x < x1 - 2; x += 7) {
+                for (let z = z0 + 4; z < z1 - 2; z += 7) {
+                    if (rand() < 0.75) {
+                        this._put(ctx, pick(rand, trees), x + (rand() - 0.5) * 3, z + (rand() - 0.5) * 3, rand() * Math.PI * 2);
+                    }
+                }
+            }
+        }
     }
 }
