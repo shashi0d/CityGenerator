@@ -5,7 +5,10 @@ import { DIRS } from './WorldLayout.js';
  *
  * Each car follows a lane (right-hand traffic) to the next intersection, then
  * a curve through it (straight / left / right, never a U-turn). Behaviour:
- *  - Stops at red (and at yellow if it can stop comfortably).
+ *  - Stops at red (and at yellow if it can stop comfortably); at stop signs
+ *    comes to a full stop, then goes when the junction and the priority road
+ *    are clear (all-way stops: first to stop goes first).
+ *  - Drives at the speed limit of its road class, with personal variation.
  *  - Keeps a gap to whatever is ahead in its path: other cars, the player's
  *    car, pedestrians on the road.
  *  - Stays near the focus: cars that drift out of range, or would drive into
@@ -28,7 +31,6 @@ export class TrafficSystem {
         this.world = world;
         this.am = am;
         this.count = opts.count ?? 36;
-        this.cruise = opts.cruiseSpeed;             // units/s
         this.radius = opts.radius;                  // keep cars within this of focus
         this.yawOffset = opts.yawOffset ?? 0;
         this.rand = Math.random;
@@ -56,7 +58,7 @@ export class TrafficSystem {
                 handle: null,
                 x: 0, z: 0, h: 0,
                 speed: 0,
-                cruise: this.cruise * (0.8 + this.rand() * 0.35),
+                drive: 0.85 + this.rand() * 0.25,   // personal speed factor
                 path: null,
                 s: 0,
                 active: false,
@@ -88,8 +90,9 @@ export class TrafficSystem {
             v.path = path;
             v.s = s;
             v.nextDir = undefined;
+            v.stoppedAt = null;
             v.x = p.x; v.z = p.z; v.h = p.h;
-            v.speed = v.cruise * 0.6;
+            v.speed = L.speedLimit(d, i, j) * v.drive * 0.6;
             v.active = true;
             const y = this.layout.roadY;
             if (!v.handle) v.handle = this.world.add(v.assetId, v.x, y, v.z, v.h + this.yawOffset);
@@ -151,8 +154,9 @@ export class TrafficSystem {
             // At the stop line: enter the junction if the way is clear
             const d2 = this._nextDir(v);
             if (d2 === null) { this._spawn(v, fx, fz, 60); return 'respawned'; }
-            if (!this._canEnter(v)) return 'wait';
             const { i, j } = p.to;
+            if (L.stopsAt(i, j, p.dir) && (v.stoppedAt == null || !this._mayGo(v))) return 'wait';
+            if (!this._canEnter(v)) return 'wait';
             const turn = this._polyPath(L.turnPath(i, j, p.dir, d2));
             turn.kind = 'turn';
             turn.node = { i, j };
@@ -170,6 +174,7 @@ export class TrafficSystem {
             v.path = this._lanePath(seg, i, j, p.dir);
             v.nextDir = undefined;
         }
+        v.stoppedAt = null;
         v.s = 0;
         return true;
     }
@@ -193,10 +198,17 @@ export class TrafficSystem {
             const f = DIRS[d];
             return this.streamer.isNodeLoaded(i + f.x, j + f.z) && this.streamer.isNodeLoaded(i, j);
         };
+        // Traffic sticks to main roads: mostly straight on an arterial past
+        // local streets, and local traffic tends to turn onto arterials
+        const here = this.layout.roadClass(p.dir, i, j);
+        const cross = this.layout.roadClass((p.dir + 1) % 4, i, j);
+        let pStraight = 0.6, pRight = 0.25;
+        if (here === 'arterial' && cross === 'local') { pStraight = 0.82; pRight = 0.11; }
+        else if (here === 'local' && cross === 'arterial') { pStraight = 0.4; pRight = 0.35; }
         const r = this.rand();
         let d2 = p.dir;
-        if (r > 0.6) d2 = (p.dir + 1) % 4;        // right
-        else if (r > 0.4) d2 = (p.dir + 3) % 4;   // left
+        if (r > pStraight + pRight) d2 = (p.dir + 3) % 4;   // left
+        else if (r > pStraight) d2 = (p.dir + 1) % 4;       // right
         if (!ok(d2)) d2 = ok(p.dir) ? p.dir : null;
         v.nextDir = d2;
         return d2;
@@ -231,6 +243,36 @@ export class TrafficSystem {
         return true;
     }
 
+    /**
+     * After a full stop: may this car go? Priority junctions — no car on the
+     * main road close to the junction. All-way stops — nobody who stopped
+     * earlier is still waiting (first come, first served).
+     */
+    _mayGo(v) {
+        const L = this.layout;
+        const { i, j } = v.path.to;
+        const ctl = L.control(i, j);
+        for (const o of this.vehicles) {
+            if (o === v || !o.active) continue;
+            const op = o.path;
+            if (op.kind !== 'lane' || op.to.i !== i || op.to.j !== j || op.dir === v.path.dir) continue;
+            if (ctl === 'priority') {
+                if (L.stopsAt(i, j, op.dir)) continue;
+                const remain = op.len - o.s;
+                if (remain < Math.max(14, o.speed * 4)) return false;
+            } else if (o.stoppedAt != null && o.stoppedAt < v.stoppedAt && this.time - o.stoppedAt < 6) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    _limit(v) {
+        const p = v.path;
+        const n = p.kind === 'lane' ? p.from : p.node;
+        return this.layout.speedLimit(p.dir, n.i, n.j) * v.drive;
+    }
+
     // ─── Update ─────────────────────────────────────────────────────────
     update(dt, fx, fz) {
         dt = Math.min(dt, 0.1);
@@ -256,7 +298,8 @@ export class TrafficSystem {
             }
 
             // Target speed: cruise, limited by the gap to whatever is ahead
-            let target = v.path.kind === 'turn' && v.path.dir !== v.path.fromDir ? v.cruise * 0.55 : v.cruise;
+            const cruise = this._limit(v);
+            let target = v.path.kind === 'turn' && v.path.dir !== v.path.fromDir ? Math.min(cruise, this.layout.speeds.local * 0.8) : cruise;
             const gap = this._gapAhead(v);
             let signalHold = false;
             target = Math.min(target, Math.sqrt(Math.max(0, 2 * 7 * (gap - 2.5))));
@@ -265,10 +308,19 @@ export class TrafficSystem {
             if (v.path.kind === 'lane') {
                 const remain = v.path.len - v.s - 0.5;
                 const { i, j } = v.path.to;
-                const sig = L.signal(i, j, DIR_AXIS[v.path.dir], this.time);
-                const stopDist = (v.speed * v.speed) / (2 * 7);
-                const mustStop = sig.state === 'red' || (sig.state === 'yellow' && remain > stopDist * 0.8);
-                const blocked = !mustStop && remain < 25 && !this._canEnter(v);
+                let mustStop = false, blocked = false;
+                if (L.control(i, j) === 'signal') {
+                    const sig = L.signal(i, j, DIR_AXIS[v.path.dir], this.time);
+                    const stopDist = (v.speed * v.speed) / (2 * 7);
+                    mustStop = sig.state === 'red' || (sig.state === 'yellow' && remain > stopDist * 0.8);
+                } else if (L.stopsAt(i, j, v.path.dir)) {
+                    // Stop sign: full stop at the line, then go when clear
+                    if (v.stoppedAt == null) {
+                        mustStop = true;
+                        if (remain < 2.5 && v.speed < 0.4) v.stoppedAt = this.time;
+                    } else if (remain < 25 && !this._mayGo(v)) blocked = true;
+                }
+                if (!mustStop && !blocked) blocked = remain < 25 && !this._canEnter(v);
                 if ((mustStop || blocked) && remain < 60) {
                     target = Math.min(target, Math.sqrt(Math.max(0, 2 * 7 * remain)));
                     signalHold = remain < 12;
@@ -331,6 +383,9 @@ export class TrafficSystem {
         }
         for (const o of this.obstacles) check(o.x, o.z, o.r, v.width / 2 + o.r + 0.6);
         for (const p of this.pedestrians) {
+            // People on the sidewalk (incl. waiting at the kerb) aren't in the
+            // way; yielding to them deadlocks unsignalled crossings
+            if (!p.onRoad) continue;
             check(p.x, p.z, 0.6, v.width / 2 + 1.6);
             // Also anyone right at the front corners (turning cars sweep sideways)
             const dx = p.x - v.x, dz = p.z - v.z;
@@ -339,6 +394,21 @@ export class TrafficSystem {
             if (ahead > 0 && ahead < half + 3 && lat < v.width / 2 + 2.5) gap = Math.min(gap, 0);
         }
         return gap;
+    }
+
+    /**
+     * Is it safe to step onto the crosswalk at (x,z)? Used at junctions
+     * without lights: no car about to drive over it.
+     */
+    crossingClear(x, z) {
+        for (const v of this.vehicles) {
+            if (!(v.active || v.controlled)) continue;
+            const dx = x - v.x, dz = z - v.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 9) return false;
+            if (d < 40 && v.speed > 1.5 && (dx * Math.sin(v.h) + dz * Math.cos(v.h)) > 0) return false;
+        }
+        return true;
     }
 
     // ─── Player takeover ────────────────────────────────────────────────

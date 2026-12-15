@@ -63,8 +63,7 @@
         "allRedSeconds": 2
       },
       "traffic": {
-        "count": 36,
-        "speedKmh": 40
+        "count": 36
       },
       "pedestrians": {
         "count": 40,
@@ -90,6 +89,57 @@
       "courtyards": {
         "parking": 0.45,
         "park": 0.35
+      },
+      "streets": {
+        "_doc": "Block lengths in metres include the road. longAxisScale stretches blocks along X (Manhattan-style rectangles). Each axis is split into districts of districtLines roads; district edges and every arterialEvery-th road are arterials. Junctions: arterial x arterial = signal, arterial x local = signal with signalChanceArterialLocal else stop sign on the local road, local x local = all-way stop.",
+        "longAxisScale": 1.6,
+        "districtLines": 8,
+        "districts": [
+          {
+            "name": "downtown",
+            "weight": 2,
+            "blockMinM": 65,
+            "blockMaxM": 90,
+            "arterialEvery": 3
+          },
+          {
+            "name": "midtown",
+            "weight": 3,
+            "blockMinM": 85,
+            "blockMaxM": 120,
+            "arterialEvery": 4
+          },
+          {
+            "name": "residential",
+            "weight": 3,
+            "blockMinM": 100,
+            "blockMaxM": 140,
+            "arterialEvery": 5
+          }
+        ],
+        "signalChanceArterialLocal": 0.35,
+        "speedKmh": {
+          "arterial": 50,
+          "local": 30
+        }
+      },
+      "roadTiles": {
+        "arterial": [
+          "Road_1"
+        ],
+        "local": [
+          "Road_2"
+        ]
+      },
+      "junctionTiles": {
+        "signal": "Road_Crossroads_1",
+        "priority": "Road_Crossroads_1",
+        "allway": "Road_Crossroads_2"
+      },
+      "controlSigns": {
+        "stop": "Road_Sign_2",
+        "priority": "Road_Sign_1",
+        "yield": "Road_Sign_4"
       }
     },
     "roles": {

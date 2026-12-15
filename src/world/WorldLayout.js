@@ -26,24 +26,61 @@ export function rightOf(d) {
     return { x: -f.z, z: f.x };
 }
 
+/**
+ * Road lines along one axis. Lines are grouped into districts of
+ * `districtLines` consecutive lines; each district has a type (downtown,
+ * midtown, residential...) that sets its block length range and how often an
+ * arterial road comes along. District boundaries are always arterials, so
+ * neighbourhoods are framed by main roads.
+ */
 class AxisLines {
-    constructor(seed, salt, baseSize, segWidth, segMin, segMax) {
+    constructor(seed, salt, o) {
         this.seed = seed;
         this.salt = salt;
-        this.base = baseSize;
-        this.segW = segWidth;
-        this.segMin = segMin;
-        this.segMax = segMax;
+        this.base = o.base;          // junction size (units)
+        this.segW = o.segW;          // straight tile length (units)
+        this.mpu = o.mpu;
+        this.scale = o.scale ?? 1;   // block-length multiplier for this axis
+        this.D = Math.max(2, o.districtLines ?? 8);
+        this.types = o.types;
+        this.totalW = this.types.reduce((s, t) => s + (t.weight ?? 1), 0);
         this.pos = new Map([[0, 0]]);
         this.minI = 0;
         this.maxI = 0;
-        this.avgPitch = baseSize + ((segMin + segMax) / 2) * segWidth;
+        this.districts = new Map();
+        const avgM = this.types.reduce((s, t) => s + (t.weight ?? 1) * (t.blockMinM + t.blockMaxM) / 2, 0) / this.totalW;
+        this.avgPitch = avgM * this.scale / this.mpu;
     }
 
-    /** Number of straight road segments between line i and i+1. */
+    /** District containing line i: { k, start, type }. */
+    district(i) {
+        const k = Math.floor(i / this.D);
+        let d = this.districts.get(k);
+        if (!d) {
+            let r = hash2(k, this.salt + 7, this.seed) * this.totalW;
+            let type = this.types[this.types.length - 1];
+            for (const t of this.types) {
+                r -= t.weight ?? 1;
+                if (r < 0) { type = t; break; }
+            }
+            d = { k, start: k * this.D, type };
+            this.districts.set(k, d);
+        }
+        return d;
+    }
+
+    /** Is line i an arterial (main road)? */
+    isArterial(i) {
+        const d = this.district(i);
+        return (i - d.start) % (d.type.arterialEvery ?? 4) === 0;
+    }
+
+    /** Number of straight road tiles between line i and i+1. */
     segments(i) {
+        const t = this.district(i).type;
         const r = hash2(i, this.salt, this.seed);
-        return this.segMin + Math.floor(r * (this.segMax - this.segMin + 1));
+        const meters = (t.blockMinM + r * (t.blockMaxM - t.blockMinM)) * this.scale;
+        return Math.max(3, Math.round((meters / this.mpu - this.base) / this.segW));
     }
 
     pitch(i) {
@@ -72,6 +109,13 @@ class AxisLines {
     }
 }
 
+/** Used when info.json has no world.streets.districts. Lengths include the road. */
+const DEFAULT_DISTRICTS = [
+    { name: 'downtown', weight: 2, blockMinM: 65, blockMaxM: 90, arterialEvery: 3 },
+    { name: 'midtown', weight: 3, blockMinM: 85, blockMaxM: 120, arterialEvery: 4 },
+    { name: 'residential', weight: 3, blockMinM: 100, blockMaxM: 140, arterialEvery: 5 },
+];
+
 export class WorldLayout {
     /**
      * @param {object} gen  info.json `generation` block
@@ -84,8 +128,6 @@ export class WorldLayout {
         this.intersection = gen.road?.intersectionSize ?? 42;
         this.half = this.intersection / 2;
         this.segW = gen.road?.segmentWidth ?? 10;
-        const segMin = gen.segments?.min ?? 6;
-        const segMax = gen.segments?.max ?? 8;
 
         this.lane = w.laneOffset ?? 6.4;
         this.sidewalk = w.sidewalkOffset ?? 12.2;
@@ -106,8 +148,67 @@ export class WorldLayout {
         this.phase = this.green + this.yellow + this.allRed;
         this.cycle = 2 * this.phase;
 
-        this.xs = new AxisLines(this.seed, 101, this.intersection, this.segW, segMin, segMax);
-        this.zs = new AxisLines(this.seed, 202, this.intersection, this.segW, segMin, segMax);
+        // Street pattern: districts of different density, rectangular blocks
+        // (one axis longer), arterial/local road hierarchy
+        const st = w.streets || {};
+        const types = st.districts?.length ? st.districts : DEFAULT_DISTRICTS;
+        const axis = (scale) => ({
+            base: this.intersection, segW: this.segW, mpu: this.mpu,
+            scale, districtLines: st.districtLines ?? 8, types,
+        });
+        this.xs = new AxisLines(this.seed, 101, axis(st.longAxisScale ?? 1.6));  // spacing of N-S roads
+        this.zs = new AxisLines(this.seed, 202, axis(1));                          // spacing of E-W roads
+        this.signalChance = st.signalChanceArterialLocal ?? 0.35;
+        const kmh = st.speedKmh || {};
+        this.speeds = {
+            arterial: (kmh.arterial ?? 50) / 3.6 / this.mpu,
+            local: (kmh.local ?? 30) / 3.6 / this.mpu,
+        };
+        this.controls = new Map();
+    }
+
+    // ─── Road hierarchy & junction control ──────────────────────────────
+    /** Class of the road a car on direction d through node (i,j) is on. */
+    roadClass(d, i, j) {
+        const art = d % 2 === 0 ? this.zs.isArterial(j) : this.xs.isArterial(i);
+        return art ? 'arterial' : 'local';
+    }
+
+    /** Class of the E-W road on line j / the N-S road on line i. */
+    rowClass(j) { return this.zs.isArterial(j) ? 'arterial' : 'local'; }
+    colClass(i) { return this.xs.isArterial(i) ? 'arterial' : 'local'; }
+
+    /** Speed limit (units/s) for direction d through node (i,j). */
+    speedLimit(d, i, j) {
+        return this.speeds[this.roadClass(d, i, j)];
+    }
+
+    /**
+     * How junction (i,j) is controlled:
+     *  'signal'   — traffic lights (arterial × arterial, some arterial × local)
+     *  'priority' — the local road stops and yields, the arterial runs through
+     *  'allway'   — all-way stop (local × local)
+     */
+    control(i, j) {
+        const key = i + ',' + j;
+        let c = this.controls.get(key);
+        if (c === undefined) {
+            const a = this.xs.isArterial(i), b = this.zs.isArterial(j);
+            if (a && b) c = 'signal';
+            else if (a || b) c = hash2(i, j, this.seed ^ 0x51a1) < this.signalChance ? 'signal' : 'priority';
+            else c = 'allway';
+            if (this.controls.size > 20000) this.controls.clear();
+            this.controls.set(key, c);
+        }
+        return c;
+    }
+
+    /** Must a car arriving at (i,j) heading d come to a full stop? */
+    stopsAt(i, j, d) {
+        const c = this.control(i, j);
+        if (c === 'allway') return true;
+        if (c === 'priority') return this.roadClass(d, i, j) === 'local';
+        return false;
     }
 
     lineX(i) { return this.xs.line(i); }
@@ -165,6 +266,7 @@ export class WorldLayout {
      * seconds remaining in the current state.
      */
     signal(i, j, axis, t) {
+        if (this.control(i, j) !== 'signal') return { state: 'none', left: Infinity };
         const offset = hash2(i, j, this.seed ^ 0x5eed) * this.cycle;
         let p = (t + offset) % this.cycle;
         if (axis === 'z') p = (p + this.phase) % this.cycle;

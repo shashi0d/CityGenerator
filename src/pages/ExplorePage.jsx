@@ -144,7 +144,6 @@ export function ExplorePage() {
 
                 traffic = new TrafficSystem(layout, streamer, dynamics, am, {
                     count: w.traffic?.count ?? 36,
-                    cruiseSpeed: (w.traffic?.speedKmh ?? 40) / 3.6 / mpu,
                     radius: focusR * 0.9,
                     yawOffset: w.vehicleYawOffset ?? -Math.PI / 2,
                 });
@@ -157,6 +156,7 @@ export function ExplorePage() {
                 });
                 peds.init(start.x, start.z);
                 traffic.pedestrians = peds.positions;
+                peds.traffic = traffic;
 
                 drive = new DrivingController(camera, colliders, {
                     metersPerUnit: mpu,

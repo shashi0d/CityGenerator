@@ -159,10 +159,17 @@ export class PedestrianSystem {
                 const e = ped.waiting;
                 const crossLen = 2 * L.sidewalk + 2 * (L.crosswalk - L.sidewalk);
                 const sig = L.signal(e.to[0], e.to[1], e.cross, this.time);
-                // Start only with most of the green left; cars wait for anyone
-                // still on the crossing when it changes.
-                if (sig.state === 'green' && sig.left > (crossLen / ped.speed) * 0.6) this._startEdge(ped, e);
-                else moving = false;
+                if (sig.state === 'none') {
+                    // No lights: cross when no car is about to drive over the crosswalk
+                    const m = e.via[0], n = e.via[e.via.length - 1];
+                    const clear = !this.traffic || this.traffic.crossingClear((m.x + n.x) / 2, (m.z + n.z) / 2);
+                    if (clear) this._startEdge(ped, e);
+                    else moving = false;
+                } else if (sig.state === 'green' && sig.left > (crossLen / ped.speed) * 0.6) {
+                    // Start only with most of the green left; cars wait for
+                    // anyone still on the crossing when it changes.
+                    this._startEdge(ped, e);
+                } else moving = false;
             }
 
             if (moving) {
@@ -211,6 +218,8 @@ export class PedestrianSystem {
             pos.y = L.surfaceY(pos.x, pos.z);
             ped.pos.x = pos.x;
             ped.pos.z = pos.z;
+            // On the carriageway (crosswalk) rather than the raised sidewalk
+            ped.pos.onRoad = pos.y < (L.roadY + L.sidewalkY) / 2;
 
             // LOD: far walkers are hidden (fog covers them anyway), mid-range
             // ones skip shadows; only near ones animate.

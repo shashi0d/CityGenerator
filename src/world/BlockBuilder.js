@@ -37,6 +37,27 @@ export class BlockBuilder {
         this.courtyards = w.courtyards || { parking: 0.45, park: 0.35 };
         this.parkedCars = ['car', 'truck'].flatMap(r => am.getAssetsByRole(r))
             .filter(a => a.dimensions && a.dimensions.x < 8.5);
+
+        // Road hierarchy tiles: arterials keep lane dashes, local streets a
+        // single centre line; quiet all-way-stop corners have no zebra stripes
+        const have = list => (list || []).filter(id => am.getModel(id));
+        const rt = w.roadTiles || {};
+        this.roadTiles = {
+            arterial: have(rt.arterial).length ? have(rt.arterial) : this.ids('road_straight'),
+            local: have(rt.local).length ? have(rt.local) : this.ids('road_straight'),
+        };
+        const jt = w.junctionTiles || {};
+        this.junctionTile = c => {
+            const id = jt[c];
+            return id && am.getModel(id) ? id : null;
+        };
+        const cs = w.controlSigns || {};
+        this.controlSigns = {
+            stop: am.getModel(cs.stop) ? cs.stop : null,
+            priority: am.getModel(cs.priority) ? cs.priority : null,
+        };
+        const reserved = Object.values(cs);
+        this.streetSigns = this.ids('sign').filter(id => !reserved.includes(id));
     }
 
     /** Loaded asset ids for a role, narrowed by world.assetsByRole if set. */
@@ -65,28 +86,32 @@ export class BlockBuilder {
         const E = L.half;
 
         // ── Intersection ──
-        this._put(ctx, pick(rand, this.ids('road_crossing')), X, Z, 0);
-        this._trafficLights(ctx, X, Z);
+        const control = L.control(bx, bz);
+        this._put(ctx, this.junctionTile(control) || pick(rand, this.ids('road_crossing')), X, Z, 0);
+        if (control === 'signal') this._trafficLights(ctx, X, Z);
+        else this._stopSigns(ctx, bx, bz, X, Z);
 
         // ── Road east of the node (runs along X; model is authored along Z) ──
         const nx = Math.round((X1 - X - 2 * E) / L.segW);
+        const rowCls = L.rowClass(bz);
         for (let s = 0; s < nx; s++) {
             const sx = X + E + L.segW / 2 + s * L.segW;
             // Approach tiles carry the stop bar for traffic entering the
             // junction at that end (tile's bar sits at its local +Z end)
-            if (this.stopLine && s === nx - 1) this._put(ctx, this.stopLine, sx, Z, HALF_PI);
-            else if (this.stopLine && s === 0) this._put(ctx, this.stopLine, sx, Z, -HALF_PI);
-            else this._put(ctx, this._roadPiece(rand), sx, Z, HALF_PI);
+            if (s === nx - 1 && this._stopBar(rowCls, bx + 1, bz, 0)) this._put(ctx, this.stopLine, sx, Z, HALF_PI);
+            else if (s === 0 && this._stopBar(rowCls, bx, bz, 2)) this._put(ctx, this.stopLine, sx, Z, -HALF_PI);
+            else this._put(ctx, this._roadPiece(rand, rowCls), sx, Z, HALF_PI);
         }
         this._streetFurniture(ctx, X + E, X1 - E, Z, 'x');
 
         // ── Road south of the node (runs along Z) ──
         const nz = Math.round((Z1 - Z - 2 * E) / L.segW);
+        const colCls = L.colClass(bx);
         for (let s = 0; s < nz; s++) {
             const sz = Z + E + L.segW / 2 + s * L.segW;
-            if (this.stopLine && s === nz - 1) this._put(ctx, this.stopLine, X, sz, 0);
-            else if (this.stopLine && s === 0) this._put(ctx, this.stopLine, X, sz, Math.PI);
-            else this._put(ctx, this._roadPiece(rand), X, sz, 0);
+            if (s === nz - 1 && this._stopBar(colCls, bx, bz + 1, 1)) this._put(ctx, this.stopLine, X, sz, 0);
+            else if (s === 0 && this._stopBar(colCls, bx, bz, 3)) this._put(ctx, this.stopLine, X, sz, Math.PI);
+            else this._put(ctx, this._roadPiece(rand, colCls), X, sz, 0);
         }
         this._streetFurniture(ctx, Z + E, Z1 - E, X, 'z');
 
@@ -96,12 +121,43 @@ export class BlockBuilder {
         return { items, colliders };
     }
 
-    _roadPiece(rand) {
-        if (rand() < (this.density.specialRoad ?? 0.08)) {
+    _roadPiece(rand, cls) {
+        if (cls === 'arterial' && rand() < (this.density.specialRoad ?? 0.08)) {
             const special = this.ids('road_special').filter(id => (this.am.getAsset(id).dimensions?.y ?? 0) < 1);
             if (special.length) return pick(rand, special);
         }
-        return pick(rand, this.ids('road_straight'));
+        return pick(rand, this.roadTiles[cls]);
+    }
+
+    /**
+     * Does the approach into node (i,j) heading d get a painted stop bar?
+     * Only local streets (the stop-line tile has the local centre line) where
+     * traffic must stop: signals and stop signs.
+     */
+    _stopBar(cls, i, j, d) {
+        if (!this.stopLine || cls !== 'local') return false;
+        const L = this.layout;
+        return L.control(i, j) === 'signal' || L.stopsAt(i, j, d);
+    }
+
+    /**
+     * Stop signs on the near-right of every approach that must stop, priority
+     * signs on the main road at priority junctions. Signs face oncoming
+     * traffic (model front is local +Z), on the sidewalk before the crosswalk.
+     */
+    _stopSigns(ctx, i, j, X, Z) {
+        const L = this.layout;
+        const lat = L.carriageHalf + 0.9, along = L.crosswalk + 3;
+        const approaches = [
+            { d: 3, x: X + lat, z: Z + along, r: 0 },           // northbound
+            { d: 1, x: X - lat, z: Z - along, r: Math.PI },     // southbound
+            { d: 0, x: X - along, z: Z + lat, r: -HALF_PI },    // eastbound
+            { d: 2, x: X + along, z: Z - lat, r: HALF_PI },     // westbound
+        ];
+        for (const a of approaches) {
+            const id = L.stopsAt(i, j, a.d) ? this.controlSigns.stop : this.controlSigns.priority;
+            if (id) this._put(ctx, id, a.x, a.z, a.r, L.sidewalkY);
+        }
     }
 
     /** Place an item and register its collider (from the role config). */
@@ -182,7 +238,7 @@ export class BlockBuilder {
                 const r = rand();
                 if (r < (d.sign ?? 0.04)) {
                     const p = at(t, side);
-                    this._put(ctx, pick(rand, this.ids('sign')), p.x, p.z, face(side), L.sidewalkY);
+                    this._put(ctx, pick(rand, this.streetSigns), p.x, p.z, face(side), L.sidewalkY);
                     used.push(t);
                 } else if (r < (d.sign ?? 0.04) + (d.clutter ?? 0.01) * 6) {
                     const p = at(t, side);
@@ -309,8 +365,9 @@ export class BlockBuilder {
         } else if (r < c.parking + c.park) {
             // Loose grid of trees
             const trees = this.ids('tree');
-            for (let x = x0 + 4; x < x1 - 2; x += 7) {
-                for (let z = z0 + 4; z < z1 - 2; z += 7) {
+            const step = Math.max(7, Math.sqrt((w * h) / 70));   // at most ~70 trees
+            for (let x = x0 + 4; x < x1 - 2; x += step) {
+                for (let z = z0 + 4; z < z1 - 2; z += step) {
                     if (rand() < 0.75) {
                         this._put(ctx, pick(rand, trees), x + (rand() - 0.5) * 3, z + (rand() - 0.5) * 3, rand() * Math.PI * 2);
                     }

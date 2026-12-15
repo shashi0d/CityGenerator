@@ -19,6 +19,8 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
         lights: { approaches: 0, covered: 0 },
         usage: new Map(), repeats: 0, buildingsPerBlock: [],
         blockSize: [],
+        controls: { signal: 0, priority: 0, allway: 0 },
+        controlFaults: [],
     };
     for (const a of am.assets) if (a.dimensions) report.usage.set(a.id, 0);
 
@@ -29,6 +31,8 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
             report.items += items.length;
             const X = L.lineX(bx), X1 = L.lineX(bx + 1), Z = L.lineZ(bz), Z1 = L.lineZ(bz + 1);
             report.blockSize.push([X1 - X, Z1 - Z]);
+            const ctl = L.control(bx, bz);
+            report.controls[ctl]++;
 
             const feet = [];
             let buildings = 0;
@@ -45,8 +49,17 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
                 if (asset.role === 'traffic_light') lights++;
             }
             report.buildingsPerBlock.push(buildings);
-            report.lights.approaches += 4;
-            report.lights.covered += lights;
+            if (ctl === 'signal') {
+                report.lights.approaches += 4;
+                report.lights.covered += lights;
+                if (lights !== 4) report.controlFaults.push(`signal ${bx},${bz}: ${lights} lights`);
+            } else {
+                const stops = items.filter(it => it.assetId === builder.controlSigns.stop).length;
+                const want = [0, 1, 2, 3].filter(d => L.stopsAt(bx, bz, d)).length;
+                if (lights) report.controlFaults.push(`${ctl} ${bx},${bz}: has traffic lights`);
+                if (builder.controlSigns.stop && stops !== want) report.controlFaults.push(`${ctl} ${bx},${bz}: ${stops}/${want} stop signs`);
+                if (ctl === 'priority' && want !== 2) report.controlFaults.push(`priority ${bx},${bz}: ${want} stopping approaches`);
+            }
 
             // Overlaps (any two non-road footprints)
             for (let a = 0; a < feet.length; a++) {
@@ -179,7 +192,16 @@ function summarise(r, am) {
         byRole[role] = (byRole[role] || 0) + n;
     }
     const cov = r.rows.coverage;
+    const mpu = 0.65;
+    const sizes = k => {
+        const v = r.blockSize.map(b => b[k] * mpu);
+        return { minM: Math.round(Math.min(...v)), meanM: Math.round(avg(v)), maxM: Math.round(Math.max(...v)) };
+    };
     return {
+        blockSizeAlongX: sizes(0),
+        blockSizeAlongZ: sizes(1),
+        junctionControl: r.controls,
+        controlFaults: r.controlFaults.length, controlFaultSamples: r.controlFaults.slice(0, 5),
         blocks: r.blocks,
         itemsPerBlock: +(r.items / r.blocks).toFixed(1),
         buildingsPerBlock: +avg(r.buildingsPerBlock).toFixed(1),
