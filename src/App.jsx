@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { DesignSystemPage } from './pages/DesignSystemPage.jsx';
 import { BuilderPage }      from './pages/BuilderPage.jsx';
 import { ThreeDPage }       from './pages/ThreeDPage.jsx';
+import { ExplorePage }      from './pages/ExplorePage.jsx';
 
 /**
  * App — top-level router
@@ -10,6 +11,7 @@ import { ThreeDPage }       from './pages/ThreeDPage.jsx';
  * /builder → Story Builder
  * /3d      → Cinematic Three.js renderer
  * /web     → Scroll renderer (Task 4 — coming soon)
+ * /explore → Free-roam city sandbox (orbit camera + drive a car)
  * /        → redirect to /builder
  */
 export default function App() {
@@ -20,6 +22,7 @@ export default function App() {
                 <Route path="/builder" element={<BuilderPage />} />
                 <Route path="/3d"      element={<ThreeDPage />} />
                 <Route path="/web"     element={<Placeholder label="Scroll Story" icon="⬥" />} />
+                <Route path="/explore" element={<ExplorePage />} />
                 <Route path="/"        element={<Navigate to="/builder" replace />} />
             </Routes>
         </BrowserRouter>
