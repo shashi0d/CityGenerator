@@ -236,6 +236,8 @@ export function ExplorePage() {
                             centerOffset: { x: a.centerOffset.x, y: a.centerOffset.y, z: a.centerOffset.z },
                         })),
                     }),
+                    // Rebuild public/character.glb from character.fbx (see src/dev/bakeCharacter.js)
+                    bakeCharacter: () => import('../dev/bakeCharacter.js').then(m => m.bakeCharacter()),
                     saveFixture: () => fetch('/__dev/fixture', {
                         method: 'POST', body: JSON.stringify(window.__explore.fixture()),
                     }).then(r => r.text()),

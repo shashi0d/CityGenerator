@@ -67,8 +67,29 @@ const saveTestFixture = () => ({
     },
 });
 
+// Dev-only: receives the baked pedestrian from __explore.bakeCharacter()
+const saveBakedCharacter = () => ({
+    name: 'save-baked-character',
+    apply: 'serve',
+    configureServer(server) {
+        server.middlewares.use('/__dev/character', (req, res) => {
+            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
+            const chunks = [];
+            let size = 0;
+            req.on('data', c => { size += c.length; if (size > 20e6) req.destroy(); else chunks.push(c); });
+            req.on('end', () => {
+                const buf = Buffer.concat(chunks);
+                if (buf.toString('ascii', 0, 4) !== 'glTF') { res.statusCode = 400; res.end('not a GLB'); return; }
+                const out = path.resolve(__dirname, 'public/character.glb');
+                fs.writeFileSync(out, buf);
+                res.end('saved ' + out + ' (' + buf.length + ' bytes)');
+            });
+        });
+    },
+});
+
 export default defineConfig({
-    plugins: [react(), serveExternalAssets(), saveTestFixture()],
+    plugins: [react(), serveExternalAssets(), saveTestFixture(), saveBakedCharacter()],
     server: {
         fs: {
             allow: [

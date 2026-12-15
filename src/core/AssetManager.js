@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /**
  * AssetManager — loads the FBX kit listed in public/info.json and turns each
@@ -151,8 +152,17 @@ export class AssetManager {
     loadCharacter() {
         const heightUnits = this.characterHeight;
 
+        // character.glb is the baked, crowd-friendly version (1 skinned mesh,
+        // ~10k triangles, 1.4 MB; see src/dev/bakeCharacter.js); the 46 MB
+        // FBX is the source and the fallback
+        const loadGlb = () => new Promise((res, rej) => new GLTFLoader().load('/character.glb', gltf => {
+            gltf.scene.animations = gltf.animations;
+            res(gltf.scene);
+        }, undefined, rej));
+        const loadFbx = () => new Promise((res, rej) => this.loader.load('character.fbx', res, undefined, rej));
+
         return new Promise(resolve => {
-            this.loader.load('character.fbx', object => {
+            loadGlb().catch(() => loadFbx()).then(object => {
                 object.traverse(child => {
                     if (child.isMesh) {
                         child.castShadow = true;
@@ -188,8 +198,8 @@ export class AssetManager {
                 this.character = { object, clip, walkSpeed };
                 this.models.set('character', object);
                 resolve(object);
-            }, undefined, err => {
-                console.error('Failed to load character.fbx:', err);
+            }).catch(err => {
+                console.error('Failed to load the character model:', err);
                 resolve(null);
             });
         });
