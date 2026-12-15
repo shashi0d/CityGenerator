@@ -33,6 +33,9 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
             report.blockSize.push([X1 - X, Z1 - Z]);
             const ctl = L.control(bx, bz);
             report.controls[ctl]++;
+            report.closedSegments = (report.closedSegments || 0) + L.segmentClosed(bx, bz, 'x') + L.segmentClosed(bx, bz, 'z');
+            const arms = [0, 1, 2, 3].filter(d => !L.armClosed(bx, bz, d)).length;
+            if (arms < 3) report.controlFaults.push(`node ${bx},${bz} has only ${arms} open arms`);
 
             const feet = [];
             let buildings = 0;
@@ -49,16 +52,18 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
                 if (asset.role === 'traffic_light') lights++;
             }
             report.buildingsPerBlock.push(buildings);
+            // Approaches = travel directions arriving from an open arm
+            const approaches = [0, 1, 2, 3].filter(d => !L.armClosed(bx, bz, (d + 2) % 4));
             if (ctl === 'signal') {
-                report.lights.approaches += 4;
+                report.lights.approaches += approaches.length;
                 report.lights.covered += lights;
-                if (lights !== 4) report.controlFaults.push(`signal ${bx},${bz}: ${lights} lights`);
+                if (lights !== approaches.length) report.controlFaults.push(`signal ${bx},${bz}: ${lights}/${approaches.length} lights`);
             } else {
                 const stops = items.filter(it => it.assetId === builder.controlSigns.stop).length;
-                const want = [0, 1, 2, 3].filter(d => L.stopsAt(bx, bz, d)).length;
+                const want = approaches.filter(d => L.stopsAt(bx, bz, d)).length;
                 if (lights) report.controlFaults.push(`${ctl} ${bx},${bz}: has traffic lights`);
                 if (builder.controlSigns.stop && stops !== want) report.controlFaults.push(`${ctl} ${bx},${bz}: ${stops}/${want} stop signs`);
-                if (ctl === 'priority' && want !== 2) report.controlFaults.push(`priority ${bx},${bz}: ${want} stopping approaches`);
+                if (ctl === 'priority' && (want < 1 || want > 2)) report.controlFaults.push(`priority ${bx},${bz}: ${want} stopping approaches`);
             }
 
             // Overlaps (any two non-road footprints)
@@ -73,6 +78,7 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
             for (const f of feet) {
                 const lat = lateral(L, f);
                 if (f.role !== 'building') {
+                    if (L.onClosedRoad(f.cx, f.cz)) continue;   // pedestrian plaza
                     if (lat.inner < L.carriageHalf - 0.05) report.onRoad.push(`${f.id} ${lat.inner.toFixed(2)} from road centre`);
                     if (Math.abs(lat.inner - L.sidewalk) < 0.7 || (lat.inner < L.sidewalk && lat.outer > L.sidewalk)) {
                         report.onWalkLine.push(`${f.id} spans ${lat.inner.toFixed(1)}..${lat.outer.toFixed(1)}`);
@@ -106,11 +112,13 @@ export function auditCity(layout, builder, am, { radius = 6 } = {}) {
                     const x0 = X + L.facade, x1 = X1 - L.facade;
                     maxGap = Math.max(maxGap, pos(row[0]) - row[0].w / 2 - x0, x1 - (pos(row[row.length - 1]) + row[row.length - 1].w / 2));
                 }
-                report.rows.coverage.push(maxGap);
+                // Districts with frontage < 1 leave side gardens on purpose
+                if ((builder.character(bx, bz).frontage ?? 1) >= 1) report.rows.coverage.push(maxGap);
+                else report.rows.sideGardens = (report.rows.sideGardens || 0) + 1;
             }
         }
     }
-    return summarise(report, am);
+    return summarise(report, am, L);
 }
 
 /**
@@ -183,7 +191,7 @@ function crosswalkHit(L, f) {
     return false;
 }
 
-function summarise(r, am) {
+function summarise(r, am, L) {
     const avg = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
     const unused = [...r.usage].filter(([, n]) => n === 0).map(([id]) => `${id} (${am.getAsset(id).role})`);
     const byRole = {};
@@ -192,7 +200,7 @@ function summarise(r, am) {
         byRole[role] = (byRole[role] || 0) + n;
     }
     const cov = r.rows.coverage;
-    const mpu = 0.65;
+    const mpu = L.mpu;
     const sizes = k => {
         const v = r.blockSize.map(b => b[k] * mpu);
         return { minM: Math.round(Math.min(...v)), meanM: Math.round(avg(v)), maxM: Math.round(Math.max(...v)) };
@@ -201,6 +209,7 @@ function summarise(r, am) {
         blockSizeAlongX: sizes(0),
         blockSizeAlongZ: sizes(1),
         junctionControl: r.controls,
+        closedSegments: r.closedSegments,
         controlFaults: r.controlFaults.length, controlFaultSamples: r.controlFaults.slice(0, 5),
         blocks: r.blocks,
         itemsPerBlock: +(r.items / r.blocks).toFixed(1),
@@ -210,7 +219,7 @@ function summarise(r, am) {
         propsOnWalkLine: r.onWalkLine.length, walkLineSamples: r.onWalkLine.slice(0, 5),
         propsOnCrosswalk: r.onCrosswalk.length,
         buildingsPastSetback: r.pastFacade.length, setbackSamples: r.pastFacade.slice(0, 5),
-        rowGaps: { rows: cov.length, meanLargestGap: +avg(cov).toFixed(1), worst: +Math.max(...cov).toFixed(1), rowsWithGapOver6: cov.filter(c => c > 6).length },
+        rowGaps: { rows: cov.length, rowsWithSideGardens: r.rows.sideGardens || 0, meanLargestGap: +avg(cov).toFixed(1), worst: +Math.max(...cov).toFixed(1), rowsWithGapOver6: cov.filter(c => c > 6).length },
         adjacentRepeats: r.repeats,
         trafficLightCoverage: +(r.lights.covered / r.lights.approaches).toFixed(2),
         unusedAssets: unused,

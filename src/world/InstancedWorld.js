@@ -19,6 +19,8 @@ const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
 const _up = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color();
+const WHITE = new THREE.Color(1, 1, 1);
 
 export class InstancedWorld {
     /**
@@ -53,8 +55,13 @@ export class InstancedWorld {
             // stale as slots move, so skip per-mesh frustum culling.
             mesh.frustumCulled = false;
             mesh.count = pool.count;
+            // Per-instance tint (multiplies the material colour); white = none.
+            // Created up front so the shader is compiled with it once.
+            mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+            mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
             if (old[k]) {
                 mesh.instanceMatrix.array.set(old[k].instanceMatrix.array.subarray(0, pool.count * 16));
+                mesh.instanceColor.array.set(old[k].instanceColor.array.subarray(0, pool.count * 3));
                 this.scene.remove(old[k]);
                 old[k].dispose(); // frees the instance buffer only; geometry is shared
             }
@@ -68,7 +75,7 @@ export class InstancedWorld {
      * Add a placement. Returns a handle used to move/remove it, or null if the
      * asset isn't loaded.
      */
-    add(assetId, x, y, z, rotY) {
+    add(assetId, x, y, z, rotY, tint = null) {
         const pool = this.pools.get(assetId) || this._createPool(assetId);
         if (!pool) return null;
         if (pool.count >= pool.capacity) this._grow(pool, pool.capacity * 2);
@@ -77,6 +84,8 @@ export class InstancedWorld {
         pool.count++;
         for (const mesh of pool.meshes) mesh.count = pool.count;
         this.set(handle, x, y, z, rotY);
+        _c.set(tint ?? WHITE);
+        for (const mesh of pool.meshes) mesh.setColorAt(handle.slot, _c);
         return handle;
     }
 
@@ -99,6 +108,8 @@ export class InstancedWorld {
             for (const mesh of pool.meshes) {
                 mesh.getMatrixAt(last, _m);
                 mesh.setMatrixAt(handle.slot, _m);
+                mesh.getColorAt(last, _c);
+                mesh.setColorAt(handle.slot, _c);
             }
             moved.slot = handle.slot;
             pool.owners[handle.slot] = moved;
@@ -113,7 +124,10 @@ export class InstancedWorld {
     /** Upload changed instance buffers. Call once per frame before render. */
     flush() {
         for (const pool of this.dirty) {
-            for (const mesh of pool.meshes) mesh.instanceMatrix.needsUpdate = true;
+            for (const mesh of pool.meshes) {
+                mesh.instanceMatrix.needsUpdate = true;
+                mesh.instanceColor.needsUpdate = true;
+            }
         }
         this.dirty.clear();
     }

@@ -116,30 +116,43 @@ const DEFAULT_DISTRICTS = [
     { name: 'residential', weight: 3, blockMinM: 100, blockMaxM: 140, arterialEvery: 5 },
 ];
 
+/**
+ * Street dimensions used only if the road kit could not be measured (see
+ * measureRoadKit). Units are world units.
+ */
+export const FALLBACK_KIT = {
+    segW: 10, curb: 14.7, carriageHalf: 10.55, sidewalk: 12.6, lane: 5.3,
+    half: 21, crosswalk: 15.7, crosswalkHalf: 2.7, roadY: 0.22, sidewalkY: 0.42,
+};
+
 export class WorldLayout {
     /**
      * @param {object} gen  info.json `generation` block
+     * @param {object} [kit]  measured road-kit dimensions (measureRoadKit)
      */
-    constructor(gen) {
+    constructor(gen, kit = {}) {
         const w = gen.world || {};
+        const k = { ...FALLBACK_KIT, ...kit };
+        this.kit = k;
         this.seed = w.seed ?? 1337;
         this.mpu = w.metersPerUnit ?? 0.65;
 
-        this.intersection = gen.road?.intersectionSize ?? 42;
-        this.half = this.intersection / 2;
-        this.segW = gen.road?.segmentWidth ?? 10;
-
-        this.lane = w.laneOffset ?? 6.4;
-        this.sidewalk = w.sidewalkOffset ?? 12.2;
-        this.crosswalk = w.crosswalkOffset ?? 15.7;
-        this.curb = w.curbOffset ?? 14.7;
-        this.facade = w.facadeOffset ?? 17.5;
-
-        // Surface heights of the road kit (measured from the road tile at load
-        // via measureSurfaces(); these are the fallbacks)
-        this.roadY = w.roadSurfaceY ?? 0.22;
-        this.sidewalkY = w.sidewalkSurfaceY ?? 0.42;
-        this.carriageHalf = w.carriageHalfWidth ?? 10;
+        this.half = k.half;
+        this.intersection = 2 * k.half;
+        this.segW = k.segW;
+        this.lane = k.lane;
+        this.sidewalk = k.sidewalk;
+        this.crosswalk = k.crosswalk;
+        this.crosswalkHalf = k.crosswalkHalf;
+        // Stop line (distance from the junction centre): just behind the
+        // outer edge of the zebra band, so waiting cars leave it clear
+        this.stopLine = k.crosswalk + k.crosswalkHalf + 1;
+        this.curb = k.curb;
+        this.carriageHalf = k.carriageHalf;
+        this.roadY = k.roadY;
+        this.sidewalkY = k.sidewalkY;
+        // Building line: a setback (metres) behind the back of the sidewalk
+        this.facade = this.curb + (w.facadeSetbackMeters ?? 1.8) / this.mpu;
 
         const sig = w.signals || {};
         this.green = sig.greenSeconds ?? 18;
@@ -165,6 +178,60 @@ export class WorldLayout {
             local: (kmh.local ?? 30) / 3.6 / this.mpu,
         };
         this.controls = new Map();
+        this.closeChance = st.closedLocalSegmentChance ?? 0.07;
+        this.closed = new Map();
+    }
+
+    // ─── Closed streets (pedestrian plazas) ─────────────────────────────
+    // A segment is the road between two neighbouring nodes: axis 'x' runs
+    // from (i,j) to (i+1,j), axis 'z' from (i,j) to (i,j+1). Some local
+    // segments are closed to traffic; a node never loses more than one arm,
+    // so the street network stays connected and junctions become T's.
+    _closeScore(i, j, axis) {
+        const local = axis === 'x' ? !this.zs.isArterial(j) : !this.xs.isArterial(i);
+        if (!local) return Infinity;
+        const h = hash2(2 * i + (axis === 'x' ? 0 : 1), j, this.seed ^ 0xc105e);
+        return h < this.closeChance ? h : Infinity;
+    }
+
+    segmentClosed(i, j, axis) {
+        const key = axis + i + ',' + j;
+        let c = this.closed.get(key);
+        if (c === undefined) {
+            const me = this._closeScore(i, j, axis);
+            c = me !== Infinity;
+            if (c) {
+                // Lowest score wins among candidates sharing an endpoint
+                const ends = axis === 'x' ? [[i, j], [i + 1, j]] : [[i, j], [i, j + 1]];
+                outer: for (const [a, b] of ends) {
+                    for (const [ax, si, sj] of [['x', a, b], ['x', a - 1, b], ['z', a, b], ['z', a, b - 1]]) {
+                        if (ax === axis && si === i && sj === j) continue;
+                        if (this._closeScore(si, sj, ax) < me) { c = false; break outer; }
+                    }
+                }
+            }
+            if (this.closed.size > 40000) this.closed.clear();
+            this.closed.set(key, c);
+        }
+        return c;
+    }
+
+    /** Is the arm of node (i,j) in direction d closed to traffic? */
+    armClosed(i, j, d) {
+        if (d === 0) return this.segmentClosed(i, j, 'x');
+        if (d === 2) return this.segmentClosed(i - 1, j, 'x');
+        if (d === 1) return this.segmentClosed(i, j, 'z');
+        return this.segmentClosed(i, j - 1, 'z');
+    }
+
+    /** Is (x,z) on the carriageway of a closed segment? */
+    onClosedRoad(x, z) {
+        const i = this.xs.indexAt(x), j = this.zs.indexAt(z);
+        const ni = this.nearestLine(this.xs, x), nj = this.nearestLine(this.zs, z);
+        const dx = Math.abs(x - this.lineX(ni)), dz = Math.abs(z - this.lineZ(nj));
+        if (dz < this.curb && dx > this.half) return this.segmentClosed(i, nj, 'x');
+        if (dx < this.curb && dz > this.half) return this.segmentClosed(ni, j, 'z');
+        return false;
     }
 
     // ─── Road hierarchy & junction control ──────────────────────────────
@@ -231,14 +298,14 @@ export class WorldLayout {
 
     /**
      * Height of the walkable/drivable surface at a point: carriageway (incl.
-     * junctions and crosswalks), raised sidewalk, or bare ground beyond it.
+     * junctions and crosswalks), or sidewalk/lot grade everywhere else.
      */
     surfaceY(x, z) {
         const dx = Math.abs(x - this.lineX(this.nearestLine(this.xs, x)));
         const dz = Math.abs(z - this.lineZ(this.nearestLine(this.zs, z)));
         if (dx < this.carriageHalf || dz < this.carriageHalf) return this.roadY;
-        if (dx < this.curb || dz < this.curb) return this.sidewalkY;
-        return 0;
+        // Sidewalks and block lots share one grade
+        return this.sidewalkY;
     }
 
     nearestLine(axis, v) {
@@ -334,31 +401,32 @@ export class WorldLayout {
         const n = this.nodePos(i, j);
         const S = this.sidewalk, K = this.crosswalk;
         const e = [];
-        const cross = (to, pts, axis) => e.push({ to: [i, j, to], via: pts, cross: axis });
+        // `arm`: which arm of the junction the crossing goes over
+        const cross = (to, pts, axis, arm) => e.push({ to: [i, j, to], via: pts, cross: axis, arm });
         switch (c) {
             case 0: // NW
                 e.push({ to: [i - 1, j, 1], via: [], cross: null });
                 e.push({ to: [i, j - 1, 3], via: [], cross: null });
-                cross(1, [{ x: n.x - S, z: n.z - K }, { x: n.x + S, z: n.z - K }], 'x');
-                cross(3, [{ x: n.x - K, z: n.z - S }, { x: n.x - K, z: n.z + S }], 'z');
+                cross(1, [{ x: n.x - S, z: n.z - K }, { x: n.x + S, z: n.z - K }], 'x', 3);
+                cross(3, [{ x: n.x - K, z: n.z - S }, { x: n.x - K, z: n.z + S }], 'z', 2);
                 break;
             case 1: // NE
                 e.push({ to: [i + 1, j, 0], via: [], cross: null });
                 e.push({ to: [i, j - 1, 2], via: [], cross: null });
-                cross(0, [{ x: n.x + S, z: n.z - K }, { x: n.x - S, z: n.z - K }], 'x');
-                cross(2, [{ x: n.x + K, z: n.z - S }, { x: n.x + K, z: n.z + S }], 'z');
+                cross(0, [{ x: n.x + S, z: n.z - K }, { x: n.x - S, z: n.z - K }], 'x', 3);
+                cross(2, [{ x: n.x + K, z: n.z - S }, { x: n.x + K, z: n.z + S }], 'z', 0);
                 break;
             case 2: // SE
                 e.push({ to: [i + 1, j, 3], via: [], cross: null });
                 e.push({ to: [i, j + 1, 1], via: [], cross: null });
-                cross(3, [{ x: n.x + S, z: n.z + K }, { x: n.x - S, z: n.z + K }], 'x');
-                cross(1, [{ x: n.x + K, z: n.z + S }, { x: n.x + K, z: n.z - S }], 'z');
+                cross(3, [{ x: n.x + S, z: n.z + K }, { x: n.x - S, z: n.z + K }], 'x', 1);
+                cross(1, [{ x: n.x + K, z: n.z + S }, { x: n.x + K, z: n.z - S }], 'z', 0);
                 break;
             default: // SW
                 e.push({ to: [i - 1, j, 2], via: [], cross: null });
                 e.push({ to: [i, j + 1, 0], via: [], cross: null });
-                cross(2, [{ x: n.x - S, z: n.z + K }, { x: n.x + S, z: n.z + K }], 'x');
-                cross(0, [{ x: n.x - K, z: n.z + S }, { x: n.x - K, z: n.z - S }], 'z');
+                cross(2, [{ x: n.x - S, z: n.z + K }, { x: n.x + S, z: n.z + K }], 'x', 1);
+                cross(0, [{ x: n.x - K, z: n.z + S }, { x: n.x - K, z: n.z - S }], 'z', 2);
                 break;
         }
         return e;

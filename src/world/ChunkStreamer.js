@@ -23,6 +23,7 @@ export class ChunkStreamer {
         this.loadRadius = opts.loadRadius;
         this.unloadRadius = opts.unloadRadius;
         this.maxBuildsPerFrame = opts.maxBuildsPerFrame ?? 2;
+        this.ground = opts.ground || null;   // GroundLayer for lot surfaces
         /** @type {Map<string, {bx:number,bz:number,handles:object[],colliders:object[]}>} */
         this.loaded = new Map();
         this.queue = [];
@@ -55,7 +56,9 @@ export class ChunkStreamer {
     }
 
     update(x, z) {
-        const moved = !this._lastScan || Math.hypot(x - this._lastScan.x, z - this._lastScan.z) > 8;
+        if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+        // Written as !(d <= 8) so a bad previous scan can never freeze streaming
+        const moved = !this._lastScan || !(Math.hypot(x - this._lastScan.x, z - this._lastScan.z) <= 8);
         if (moved) {
             this._lastScan = { x, z };
             this._scan(x, z);
@@ -72,6 +75,7 @@ export class ChunkStreamer {
 
     /** Build everything currently wanted, synchronously (initial load). */
     fill(x, z) {
+        if (!Number.isFinite(x) || !Number.isFinite(z)) throw new TypeError('fill(x, z) needs two numbers');
         this._lastScan = { x, z };
         this._scan(x, z);
         while (this.queue.length) {
@@ -105,19 +109,22 @@ export class ChunkStreamer {
     }
 
     _load(bx, bz) {
-        const { items, colliders } = this.builder.build(bx, bz);
+        const { items, colliders, grounds = [] } = this.builder.build(bx, bz);
         const handles = [];
         for (const it of items) {
-            const h = this.world.add(it.assetId, it.x, it.y, it.z, it.rotY);
+            const h = this.world.add(it.assetId, it.x, it.y, it.z, it.rotY, it.tint);
             if (h) handles.push(h);
         }
         for (const c of colliders) this.colliders.add(c);
-        this.loaded.set(this.key(bx, bz), { bx, bz, handles, colliders });
+        const groundHandles = this.ground ? grounds.map(g => this.ground.add(g)) : [];
+        this.loaded.set(this.key(bx, bz), { bx, bz, handles, colliders, groundHandles });
     }
 
     _unload(block) {
         for (const h of block.handles) this.world.remove(h);
         for (const c of block.colliders) this.colliders.remove(c);
+        if (this.ground) for (const g of block.groundHandles) this.ground.remove(g);
+        block.groundHandles.length = 0;
         block.handles.length = 0;
         block.colliders.length = 0;
     }

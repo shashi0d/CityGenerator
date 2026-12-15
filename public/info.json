@@ -51,11 +51,6 @@
       "focusRadiusMeters": 200,
       "unloadMarginMeters": 50,
       "maxBlocksPerFrame": 2,
-      "laneOffset": 6.4,
-      "sidewalkOffset": 12.2,
-      "crosswalkOffset": 15.7,
-      "curbOffset": 14.7,
-      "facadeOffset": 17.5,
       "vehicleYawOffset": 1.5707963,
       "signals": {
         "greenSeconds": 14,
@@ -86,10 +81,6 @@
       },
       "stopLineAsset": "Road_Stopline_2",
       "trafficLightChance": 1,
-      "courtyards": {
-        "parking": 0.45,
-        "park": 0.35
-      },
       "streets": {
         "_doc": "Block lengths in metres include the road. longAxisScale stretches blocks along X (Manhattan-style rectangles). Each axis is split into districts of districtLines roads; district edges and every arterialEvery-th road are arterials. Junctions: arterial x arterial = signal, arterial x local = signal with signalChanceArterialLocal else stop sign on the local road, local x local = all-way stop.",
         "longAxisScale": 1.6,
@@ -140,7 +131,8 @@
         "stop": "Road_Sign_2",
         "priority": "Road_Sign_1",
         "yield": "Road_Sign_4"
-      }
+      },
+      "facadeSetbackMeters": 1.8
     },
     "roles": {
       "road_straight": {

@@ -5,12 +5,13 @@ import { AssetManager } from '../core/AssetManager.js';
 import { WorldLayout } from '../world/WorldLayout.js';
 import { BlockBuilder } from '../world/BlockBuilder.js';
 import { InstancedWorld } from '../world/InstancedWorld.js';
+import { GroundLayer } from '../world/GroundLayer.js';
 import { Colliders } from '../world/Colliders.js';
 import { ChunkStreamer } from '../world/ChunkStreamer.js';
 import { TrafficSystem } from '../world/TrafficSystem.js';
 import { PedestrianSystem } from '../world/PedestrianSystem.js';
 import { DrivingController } from '../world/DrivingController.js';
-import { measureSurfaces } from '../world/measureSurfaces.js';
+import { measureRoadKit } from '../world/measureRoadKit.js';
 import { auditCity } from '../world/auditCity.js';
 import styles from './ExplorePage.module.css';
 
@@ -23,7 +24,8 @@ import styles from './ExplorePage.module.css';
  * radius. Orbit the camera, or press Drive to take a car
  * (WASD/arrows, Space handbrake, C camera, Esc to get out).
  */
-const SKY = 0xb9d3e6;
+const SKY = 0xc9dbe8;      // horizon / fog colour
+const ZENITH = 0x6f9fd0;   // top of the sky dome
 
 export function ExplorePage() {
     const mountRef = useRef(null);
@@ -48,6 +50,10 @@ export function ExplorePage() {
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        // Filmic tone mapping: brighter skies and sunlit walls compress
+        // gently instead of clipping, and colours look less "default three.js"
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
         renderer.domElement.className = styles.canvas;
         mount.appendChild(renderer.domElement);
 
@@ -57,9 +63,29 @@ export function ExplorePage() {
         const camera = new THREE.PerspectiveCamera(60, mount.clientWidth / mount.clientHeight, 0.5, 1500);
         camera.position.set(0, 140, 190);
 
-        const hemi = new THREE.HemisphereLight(0xffffff, 0x5a5a60, 1.6);
+        // Sky dome: zenith blue fading to the fog colour at the horizon, so
+        // the city dissolves into haze instead of hitting a flat backdrop
+        const sky = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 32, 16),
+            new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                depthWrite: false,
+                fog: false,
+                uniforms: { top: { value: new THREE.Color(ZENITH) }, bottom: { value: new THREE.Color(SKY) } },
+                vertexShader: `varying vec3 vDir;
+                    void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+                fragmentShader: `uniform vec3 top; uniform vec3 bottom; varying vec3 vDir;
+                    void main() { float h = clamp(vDir.y, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.55)), 1.0); }`,
+            }),
+        );
+        sky.renderOrder = -1;
+        sky.frustumCulled = false;
+        scene.add(sky);
+
+        // Sky-coloured fill from above, warm bounce from the ground
+        const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8a7d66, 1.5);
         scene.add(hemi);
-        const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+        const sun = new THREE.DirectionalLight(0xffe8c8, 2.6);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
         sun.shadow.camera.left = -110;
@@ -71,12 +97,13 @@ export function ExplorePage() {
         sun.shadow.bias = -0.0005;
         sun.shadow.normalBias = 0.4;
         scene.add(sun, sun.target);
-        const SUN_OFFSET = new THREE.Vector3(120, 220, 80);
+        // Mid-afternoon sun: low enough for long, readable shadows
+        const SUN_OFFSET = new THREE.Vector3(150, 160, 95);
 
         // Ground follows the focus, so it never ends
         const ground = new THREE.Mesh(
             new THREE.PlaneGeometry(4000, 4000),
-            new THREE.MeshLambertMaterial({ color: 0x6b6f66 }),
+            new THREE.MeshLambertMaterial({ color: 0x8c9078 }),
         );
         ground.rotation.x = -Math.PI / 2;
         ground.position.y = -0.05;
@@ -94,8 +121,10 @@ export function ExplorePage() {
         const am = new AssetManager();
         const statics = new InstancedWorld(scene, am);
         const dynamics = new InstancedWorld(scene, am);
+        const groundLayer = new GroundLayer(scene);
         const colliders = new Colliders(16);
         let layout, streamer, traffic, peds, drive;
+        let fogNear = 150, fogFar = 300, baseFar = 450;
         const clock = new THREE.Clock();
         let fpsAcc = 0, fpsFrames = 0, fps = 0;
 
@@ -120,13 +149,21 @@ export function ExplorePage() {
                 const focusR = (w.focusRadiusMeters ?? 200) / mpu;
                 const unloadR = focusR + (w.unloadMarginMeters ?? 50) / mpu;
 
-                layout = new WorldLayout(gen);
+                // Street dimensions come from the road models themselves
+                const tiles = w.roadTiles || {};
+                const { kit, measured } = measureRoadKit(
+                    am,
+                    tiles.arterial?.[0] || am.getIdsByRole('road_straight')[0],
+                    w.junctionTiles?.signal || am.getIdsByRole('road_crossing')[0],
+                );
+                if (measured.length < 10) console.warn('[explore] road kit partly measured:', measured);
+                layout = new WorldLayout(gen, kit);
                 const builder = new BlockBuilder(layout, am);
-                measureSurfaces(layout, am, builder.ids('road_straight')[0]);
                 streamer = new ChunkStreamer(layout, builder, statics, colliders, {
                     loadRadius: focusR,
                     unloadRadius: unloadR,
                     maxBuildsPerFrame: w.maxBlocksPerFrame ?? 2,
+                    ground: groundLayer,
                 });
 
                 // Start in the middle of block (0,0)'s first intersection
@@ -138,8 +175,11 @@ export function ExplorePage() {
                 streamer.fill(start.x, start.z);
 
                 // Fog hides blocks popping in at the edge of the radius
-                scene.fog = new THREE.Fog(SKY, focusR * 0.45, focusR * 0.95);
-                camera.far = focusR * 1.4;
+                fogNear = focusR * 0.45;
+                fogFar = focusR * 0.95;
+                baseFar = focusR * 1.4;
+                scene.fog = new THREE.Fog(SKY, fogNear, fogFar);
+                camera.far = baseFar;
                 camera.updateProjectionMatrix();
 
                 traffic = new TrafficSystem(layout, streamer, dynamics, am, {
@@ -186,6 +226,19 @@ export function ExplorePage() {
                 if (import.meta.env.DEV) window.__explore = {
                     scene, camera, controls, layout, builder, streamer, traffic, peds, drive, colliders, statics, am,
                     audit: opts => auditCity(layout, builder, am, opts),
+                    // Snapshot of measured asset sizes + road kit for the headless tests
+                    fixture: () => ({
+                        _doc: 'Measured by /explore at load (AssetManager + measureRoadKit). Regenerate in dev: __explore.saveFixture()',
+                        roadKit: layout.kit,
+                        assets: am.assets.filter(a => a.dimensions).map(a => ({
+                            id: a.id, role: a.role,
+                            dimensions: { x: a.dimensions.x, y: a.dimensions.y, z: a.dimensions.z },
+                            centerOffset: { x: a.centerOffset.x, y: a.centerOffset.y, z: a.centerOffset.z },
+                        })),
+                    }),
+                    saveFixture: () => fetch('/__dev/fixture', {
+                        method: 'POST', body: JSON.stringify(window.__explore.fixture()),
+                    }).then(r => r.text()),
                 };
 
                 setReady(true);
@@ -211,6 +264,14 @@ export function ExplorePage() {
                 }
 
                 const f = focus();
+                // Fog is measured from the camera; push it out by the camera's
+                // distance to the focus so the loaded area stays visible when
+                // zoomed out (top-down views) and only the edge fades
+                const camDist = Math.hypot(camera.position.x - f.x, camera.position.y, camera.position.z - f.z);
+                scene.fog.near = fogNear + camDist;
+                scene.fog.far = fogFar + camDist;
+                camera.far = Math.max(baseFar, fogFar + camDist + 50);
+                camera.updateProjectionMatrix();
                 streamer.update(f.x, f.z);
                 traffic.update(dt, f.x, f.z);
                 peds.update(dt, f.x, f.z, drive.active ? drive.box : null, camera.position);
@@ -221,6 +282,7 @@ export function ExplorePage() {
 
                 statics.flush();
                 dynamics.flush();
+                groundLayer.flush();
 
                 if (drive.active && speedRef.current) {
                     speedRef.current.textContent = Math.round(drive.speedKmh);
@@ -229,6 +291,8 @@ export function ExplorePage() {
                 controls.update();
             }
 
+            sky.position.copy(camera.position);
+            sky.scale.setScalar(camera.far * 0.9);
             renderer.render(scene, camera);
 
             fpsAcc += dt; fpsFrames++;
@@ -276,6 +340,9 @@ export function ExplorePage() {
             peds?.dispose();
             streamer?.dispose();
             statics.dispose();
+            groundLayer.dispose();
+            sky.geometry.dispose();
+            sky.material.dispose();
             dynamics.dispose();
             colliders.clear();
             am.dispose();

@@ -158,18 +158,28 @@ export class PedestrianSystem {
             if (ped.waiting) {
                 const e = ped.waiting;
                 const crossLen = 2 * L.sidewalk + 2 * (L.crosswalk - L.sidewalk);
-                const sig = L.signal(e.to[0], e.to[1], e.cross, this.time);
-                if (sig.state === 'none') {
-                    // No lights: cross when no car is about to drive over the crosswalk
-                    const m = e.via[0], n = e.via[e.via.length - 1];
-                    const clear = !this.traffic || this.traffic.crossingClear((m.x + n.x) / 2, (m.z + n.z) / 2);
-                    if (clear) this._startEdge(ped, e);
-                    else moving = false;
-                } else if (sig.state === 'green' && sig.left > (crossLen / ped.speed) * 0.6) {
+                const sig = L.armClosed(e.to[0], e.to[1], e.arm)
+                    ? { state: 'free' }
+                    : L.signal(e.to[0], e.to[1], e.cross, this.time);
+                // Look before stepping off, lights or not: turning cars cross
+                // the crosswalk on the pedestrians' green too
+                const clear = !this.traffic || this.traffic.crossingClear(e.via[0], e.via[e.via.length - 1]);
+                if (sig.state === 'free') this._startEdge(ped, e);  // plaza: no traffic
+                else if (sig.state === 'none' && clear) this._startEdge(ped, e);
+                else if (sig.state === 'green' && clear && sig.left > (crossLen / ped.speed) * 0.6) {
                     // Start only with most of the green left; cars wait for
                     // anyone still on the crossing when it changes.
                     this._startEdge(ped, e);
                 } else moving = false;
+            }
+
+            // Never walk into a car (e.g. one stopped across the crosswalk
+            // mid-turn): hold until it has moved on
+            if (moving && this.traffic && ped.pts[ped.k]) {
+                const tgt = ped.pts[ped.k];
+                const d = Math.hypot(tgt.x - pos.x, tgt.z - pos.z) || 1;
+                const ahead = Math.min(1.2, d);
+                if (this.traffic.bodyAt(pos.x + ((tgt.x - pos.x) / d) * ahead, pos.z + ((tgt.z - pos.z) / d) * ahead, 0.5)) moving = false;
             }
 
             if (moving) {

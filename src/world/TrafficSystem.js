@@ -81,6 +81,7 @@ export class TrafficSystem {
             const d = Math.floor(this.rand() * 4);
             const f = DIRS[d];
             if (!this.streamer.isNodeLoaded(i, j) || !this.streamer.isNodeLoaded(i + f.x, j + f.z)) continue;
+            if (L.armClosed(i, j, d)) continue;
             const seg = L.laneSegment(i, j, d);
             const path = this._lanePath(seg, i, j, d);
             const s = this.rand() * path.len * 0.8;
@@ -156,6 +157,10 @@ export class TrafficSystem {
             if (d2 === null) { this._spawn(v, fx, fz, 60); return 'respawned'; }
             const { i, j } = p.to;
             if (L.stopsAt(i, j, p.dir) && (v.stoppedAt == null || !this._mayGo(v))) return 'wait';
+            // The same rules as on the approach, so a car held at the line
+            // can never slip in on red or across someone on the crosswalk
+            if (L.signal(i, j, DIR_AXIS[p.dir], this.time).state === 'red') return 'wait';
+            if (!this._onNearCrosswalk(v) && this._crosswalkBusy(i, j, (p.dir + 2) % 4)) return 'wait';
             if (!this._canEnter(v)) return 'wait';
             const turn = this._polyPath(L.turnPath(i, j, p.dir, d2));
             turn.kind = 'turn';
@@ -175,6 +180,7 @@ export class TrafficSystem {
             v.nextDir = undefined;
         }
         v.stoppedAt = null;
+        v.committed = false;
         v.s = 0;
         return true;
     }
@@ -196,7 +202,8 @@ export class TrafficSystem {
         const { i, j } = p.to;
         const ok = d => {
             const f = DIRS[d];
-            return this.streamer.isNodeLoaded(i + f.x, j + f.z) && this.streamer.isNodeLoaded(i, j);
+            return !this.layout.armClosed(i, j, d)
+                && this.streamer.isNodeLoaded(i + f.x, j + f.z) && this.streamer.isNodeLoaded(i, j);
         };
         // Traffic sticks to main roads: mostly straight on an arterial past
         // local streets, and local traffic tends to turn onto arterials
@@ -205,11 +212,17 @@ export class TrafficSystem {
         let pStraight = 0.6, pRight = 0.25;
         if (here === 'arterial' && cross === 'local') { pStraight = 0.82; pRight = 0.11; }
         else if (here === 'local' && cross === 'arterial') { pStraight = 0.4; pRight = 0.35; }
-        const r = this.rand();
-        let d2 = p.dir;
-        if (r > pStraight + pRight) d2 = (p.dir + 3) % 4;   // left
-        else if (r > pStraight) d2 = (p.dir + 1) % 4;       // right
-        if (!ok(d2)) d2 = ok(p.dir) ? p.dir : null;
+        // Weighted pick among the arms that are open (T-junctions drop one)
+        const options = [
+            [p.dir, pStraight], [(p.dir + 1) % 4, pRight], [(p.dir + 3) % 4, 1 - pStraight - pRight],
+        ].filter(([d]) => ok(d));
+        let d2 = null;
+        let r = this.rand() * options.reduce((s, o) => s + o[1], 0);
+        for (const [d, w] of options) {
+            r -= w;
+            if (r <= 0) { d2 = d; break; }
+        }
+        if (d2 === null && options.length) d2 = options[options.length - 1][0];
         v.nextDir = d2;
         return d2;
     }
@@ -258,9 +271,14 @@ export class TrafficSystem {
             if (op.kind !== 'lane' || op.to.i !== i || op.to.j !== j || op.dir === v.path.dir) continue;
             if (ctl === 'priority') {
                 if (L.stopsAt(i, j, op.dir)) continue;
+                // Yield to main-road cars that will reach the junction soon;
+                // ignore ones parked in a queue further back
                 const remain = op.len - o.s;
-                if (remain < Math.max(14, o.speed * 4)) return false;
-            } else if (o.stoppedAt != null && o.stoppedAt < v.stoppedAt && this.time - o.stoppedAt < 6) {
+                if (remain < Math.max(14, o.speed * 4) && (o.speed > 0.5 || remain < 6)) return false;
+            } else if (o.stoppedAt != null && o.stoppedAt < v.stoppedAt) {
+                // All-way stop: strictly first stopped, first to go. The
+                // earliest car never waits on a later one, so there is no
+                // waiting cycle.
                 return false;
             }
         }
@@ -301,12 +319,13 @@ export class TrafficSystem {
             const cruise = this._limit(v);
             let target = v.path.kind === 'turn' && v.path.dir !== v.path.fromDir ? Math.min(cruise, this.layout.speeds.local * 0.8) : cruise;
             const gap = this._gapAhead(v);
-            let signalHold = false;
             target = Math.min(target, Math.sqrt(Math.max(0, 2 * 7 * (gap - 2.5))));
 
             // Signal at the end of a lane
             if (v.path.kind === 'lane') {
-                const remain = v.path.len - v.s - 0.5;
+                // Distance until the front bumper reaches the stop line (the
+                // lane itself ends at the junction tile's edge)
+                const remain = v.path.len - v.s - Math.max(0.5, L.stopLine + v.length / 2 - L.half);
                 const { i, j } = v.path.to;
                 let mustStop = false, blocked = false;
                 if (L.control(i, j) === 'signal') {
@@ -321,20 +340,23 @@ export class TrafficSystem {
                     } else if (remain < 25 && !this._mayGo(v)) blocked = true;
                 }
                 if (!mustStop && !blocked) blocked = remain < 25 && !this._canEnter(v);
+                // Yield to anyone on the near crosswalk (it lies past the stop line)
+                if (!mustStop && !blocked && remain < 25 && !this._onNearCrosswalk(v)) blocked = this._crosswalkBusy(i, j, (v.path.dir + 2) % 4);
                 if ((mustStop || blocked) && remain < 60) {
                     target = Math.min(target, Math.sqrt(Math.max(0, 2 * 7 * remain)));
-                    signalHold = remain < 12;
+                }
+            } else if (v.path.kind === 'turn' && !v.committed) {
+                // Turning: stop short of the far crosswalk while it's in use;
+                // once the bumper is past its near edge the car carries on
+                // (pedestrians then wait for it, see PedestrianSystem)
+                const { i, j } = v.path.node;
+                const toBand = (v.path.len - v.s) - (L.half - (L.crosswalk - L.crosswalkHalf - 1)) - v.length / 2;
+                if (toBand <= 0) v.committed = true;
+                else if (this._crosswalkBusy(i, j, v.path.dir)) {
+                    target = Math.min(target, Math.sqrt(Math.max(0, 2 * 7 * (toBand - 0.3))));
                 }
             }
 
-            // Deadlock breaker: two cars blocking each other mid-junction
-            if (v.ghost > 0) v.ghost -= dt;
-            // Only cars inside a junction can deadlock each other; cars queued
-            // in a lane are just waiting.
-            if (v.speed < 0.5 && !signalHold && v.path.kind === 'turn') {
-                v.stuck = (v.stuck || 0) + dt;
-                if (v.stuck > 4) { v.ghost = 2.5; v.stuck = 0; }
-            } else v.stuck = 0;
 
             if (v.speed < target) v.speed = Math.min(target, v.speed + 5 * dt);
             else v.speed = Math.max(target, v.speed - 22 * dt);
@@ -360,11 +382,45 @@ export class TrafficSystem {
         }
     }
 
+    /**
+     * Arc-length gap to a car ahead on the same route (same lane, same turn,
+     * or our turn's exit lane), or Infinity. The straight-ahead corridor
+     * check loses the leader on a curve; this doesn't.
+     */
+    _routeGap(v, o) {
+        const p = v.path, q = o.path;
+        if (!q) return Infinity;
+        const bump = (v.length + o.length) / 2;
+        if (p.kind === 'lane' && q.kind === 'lane') {
+            if (p.dir === q.dir && p.from.i === q.from.i && p.from.j === q.from.j && o.s > v.s) return o.s - v.s - bump;
+            return Infinity;
+        }
+        if (p.kind === 'turn' && q.kind === 'turn') {
+            // One lane per direction: whoever entered from our approach first
+            // stays ahead of us until it has left the junction, whichever
+            // way either of us is going
+            const sameApproach = p.node.i === q.node.i && p.node.j === q.node.j && p.fromDir === q.fromDir;
+            return sameApproach && o.s > v.s ? o.s - v.s - bump : Infinity;
+        }
+        if (p.kind === 'turn' && q.kind === 'lane') {
+            const exit = q.dir === p.dir && q.from.i === p.node.i && q.from.j === p.node.j;
+            return exit ? p.len - v.s + o.s - bump : Infinity;
+        }
+        if (p.kind === 'lane' && q.kind === 'turn') {
+            const entered = q.fromDir === p.dir && q.node.i === p.to.i && q.node.j === p.to.j;
+            return entered ? p.len - v.s + o.s - bump : Infinity;
+        }
+        return Infinity;
+    }
+
     /** Distance to the nearest thing in this car's corridor (bumper to bumper). */
     _gapAhead(v) {
         const fx = Math.sin(v.h), fz = Math.cos(v.h);
         const half = v.length / 2;
         let gap = 80;
+        for (const o of this.vehicles) {
+            if (o !== v && o.active) gap = Math.min(gap, this._routeGap(v, o));
+        }
         const check = (x, z, r, lat) => {
             const dx = x - v.x, dz = z - v.z;
             const ahead = dx * fx + dz * fz;
@@ -373,12 +429,13 @@ export class TrafficSystem {
             if (side > lat) return;
             gap = Math.min(gap, ahead - half - r);
         };
-        const ghost = v.ghost > 0;
         for (const o of this.vehicles) {
             if (o === v || !(o.active || o.parked)) continue;
-            // A ghosting car (breaking a junction deadlock) ignores only other
-            // cars in the junction, never the queue ahead in its lane.
-            if (ghost && o.active && o.path?.kind === 'turn') continue;
+            // Inside a junction, reservation (_canEnter) already guarantees
+            // cars from other approaches are on non-crossing paths, so only
+            // cars from our own approach (the ones we follow) matter. This is
+            // what keeps junctions deadlock-free without any time-outs.
+            if (v.junction && o.junction === v.junction && o.path.fromDir !== v.path.fromDir) continue;
             check(o.x, o.z, o.length / 2, (v.width + o.width) / 2 + 0.6);
         }
         for (const o of this.obstacles) check(o.x, o.z, o.r, v.width / 2 + o.r + 0.6);
@@ -386,29 +443,94 @@ export class TrafficSystem {
             // People on the sidewalk (incl. waiting at the kerb) aren't in the
             // way; yielding to them deadlocks unsignalled crossings
             if (!p.onRoad) continue;
+            // Only people in front of the bumper are in the way; someone
+            // level with our flank is passing us, and waiting for them while
+            // they wait for us to clear their path would deadlock
+            const ahead = (p.x - v.x) * fx + (p.z - v.z) * fz;
+            if (ahead < half - 0.5) continue;
             check(p.x, p.z, 0.6, v.width / 2 + 1.6);
-            // Also anyone right at the front corners (turning cars sweep sideways)
-            const dx = p.x - v.x, dz = p.z - v.z;
-            const ahead = dx * fx + dz * fz;
-            const lat = Math.abs(dx * fz - dz * fx);
-            if (ahead > 0 && ahead < half + 3 && lat < v.width / 2 + 2.5) gap = Math.min(gap, 0);
         }
         return gap;
     }
 
     /**
-     * Is it safe to step onto the crosswalk at (x,z)? Used at junctions
-     * without lights: no car about to drive over it.
+     * Is it safe to step onto the crosswalk a→b? No car on or right next to
+     * it, and no moving car whose heading takes it across the crosswalk
+     * soon (turning cars included; cars passing parallel don't count).
      */
-    crossingClear(x, z) {
+    crossingClear(a, b) {
+        const ex = b.x - a.x, ez = b.z - a.z;
+        const len2 = ex * ex + ez * ez;
         for (const v of this.vehicles) {
             if (!(v.active || v.controlled)) continue;
-            const dx = x - v.x, dz = z - v.z;
-            const d = Math.hypot(dx, dz);
-            if (d < 9) return false;
-            if (d < 40 && v.speed > 1.5 && (dx * Math.sin(v.h) + dz * Math.cos(v.h)) > 0) return false;
+            // Distance from the car to the crosswalk segment
+            let t = ((v.x - a.x) * ex + (v.z - a.z) * ez) / len2;
+            t = Math.max(0, Math.min(1, t));
+            const d = Math.hypot(v.x - (a.x + ex * t), v.z - (a.z + ez * t));
+            if (d < v.length / 2 + 2) return false;
+            if (d > 45) continue;
+            // A stopped car counts too if it's waiting to cross right here
+            // (otherwise a steady stream of people starves it); one held by a
+            // red light isn't going anywhere
+            const waitingHere = v.speed < 1 && d < v.length / 2 + 6 && !this._heldByRed(v);
+            if (v.speed < 1 && !waitingHere) continue;
+            // Where does the car's heading ray meet the crosswalk line?
+            const hx = Math.sin(v.h), hz = Math.cos(v.h);
+            const den = hx * ez - hz * ex;
+            if (Math.abs(den) < 1e-6) continue;                  // parallel
+            const ax = a.x - v.x, az = a.z - v.z;
+            const dist = (ax * ez - az * ex) / den;               // along the ray
+            const u = (ax * hz - az * hx) / den;                  // along the crosswalk
+            const pad = 2 / Math.sqrt(len2);
+            if (dist > 0 && dist < 12 + v.speed * 3 + v.length / 2 && u > -pad && u < 1 + pad) return false;
         }
         return true;
+    }
+
+    /**
+     * Is the car's front already over the crosswalk it's approaching? Then it
+     * clears it rather than stopping on it (people wait for it instead).
+     */
+    _onNearCrosswalk(v) {
+        const L = this.layout;
+        const front = L.half + (v.path.len - v.s) - v.length / 2;   // from the junction centre
+        return front < L.crosswalk + L.crosswalkHalf + 0.5;
+    }
+
+    /** Is this car waiting at a red light? */
+    _heldByRed(v) {
+        const p = v.path;
+        if (p.kind !== 'lane') return false;
+        const { i, j } = p.to;
+        return this.layout.signal(i, j, DIR_AXIS[p.dir], this.time).state === 'red';
+    }
+
+    /** Is anyone on the crosswalk across arm `arm` of junction (i,j)? */
+    _crosswalkBusy(i, j, arm) {
+        const L = this.layout;
+        const n = L.nodePos(i, j);
+        const f = DIRS[arm];
+        for (const p of this.pedestrians) {
+            if (!p.onRoad) continue;
+            const dx = p.x - n.x, dz = p.z - n.z;
+            const along = dx * f.x + dz * f.z;
+            const lat = Math.abs(dx * f.z - dz * f.x);
+            if (Math.abs(along - L.crosswalk) < L.crosswalkHalf + 1.5 && lat < L.carriageHalf + 1) return true;
+        }
+        return false;
+    }
+
+    /** Is (x,z) inside any car's footprint grown by `pad`? */
+    bodyAt(x, z, pad = 0) {
+        for (const v of this.vehicles) {
+            if (!(v.active || v.controlled || v.parked)) continue;
+            const dx = x - v.x, dz = z - v.z;
+            if (dx * dx + dz * dz > (v.length + pad) ** 2) continue;
+            const al = Math.abs(dx * Math.sin(v.h) + dz * Math.cos(v.h));
+            const la = Math.abs(dx * Math.cos(v.h) - dz * Math.sin(v.h));
+            if (al < v.length / 2 + pad && la < v.width / 2 + pad) return true;
+        }
+        return false;
     }
 
     // ─── Player takeover ────────────────────────────────────────────────
