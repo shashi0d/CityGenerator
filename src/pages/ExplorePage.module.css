@@ -1,11 +1,11 @@
-/* ExplorePage — free-roam city sandbox */
+/* ExplorePage — endless free-roam city */
 
 .page {
   position: relative;
   width: 100%;
   height: 100vh;
   overflow: hidden;
-  background: #a0a0a0;
+  background: #b9d3e6;
   font-family: var(--font-sans);
 }
 
@@ -20,6 +20,32 @@
   height: 100% !important;
 }
 
+.loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #1d2a33;
+  font-size: 14px;
+}
+
+.bar {
+  width: 240px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+.bar > div {
+  height: 100%;
+  background: #1d2a33;
+  transition: width 0.2s ease;
+}
+
 .status {
   position: absolute;
   top: 16px;
@@ -32,11 +58,31 @@
   pointer-events: none;
 }
 
-.driveBtn {
+.stats {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #d8f5d0;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  pointer-events: none;
+}
+
+.bottom {
   position: absolute;
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.driveBtn {
   padding: 12px 28px;
   border: none;
   border-radius: 999px;
@@ -50,6 +96,13 @@
 
 .driveBtn:hover {
   background: #f0f0f0;
+}
+
+.bottom .keys {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
 }
 
 .hud {
@@ -83,5 +136,5 @@
 
 .keys {
   font-size: 12px;
-  opacity: 0.75;
+  opacity: 0.85;
 }

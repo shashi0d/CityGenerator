@@ -71,17 +71,40 @@ async function generateManifest() {
             }
         }
 
+        // Merge with the existing manifest: keep the hand-tuned `generation`
+        // config and each asset's role (and any other extra fields), so
+        // re-scanning the folder never wipes them. New files get no role
+        // until one is assigned in info.json.
+        const existing = fs.existsSync(OUTPUT_FILE) ? await fs.readJson(OUTPUT_FILE) : {};
+        const previous = new Map((existing.assets || []).map(a => [a.id, a]));
+        const merged = assets.map(a => ({ ...(previous.get(a.id) || {}), ...a, ...pickKept(previous.get(a.id)) }));
+        const added = assets.filter(a => !previous.has(a.id)).map(a => a.id);
+        const removed = [...previous.keys()].filter(id => !assets.some(a => a.id === id));
+
         const manifest = {
+            ...existing,
             generatedAt: new Date().toISOString(),
-            assets: assets
+            assets: merged
         };
 
         await fs.outputJson(OUTPUT_FILE, manifest, { spaces: 2 });
         console.log(`Manifest generated at ${OUTPUT_FILE} with ${assets.length} assets.`);
+        if (added.length) console.log(`  New (assign a role in info.json): ${added.join(', ')}`);
+        if (removed.length) console.log(`  No longer on disk: ${removed.join(', ')}`);
 
     } catch (err) {
         console.error('Error generating manifest:', err);
     }
+}
+
+/** Fields from a previous manifest entry that a re-scan must not overwrite. */
+function pickKept(prev) {
+    if (!prev) return {};
+    const kept = {};
+    for (const key of ['role', 'type', 'path']) {
+        if (prev[key] !== undefined) kept[key] = prev[key];
+    }
+    return kept;
 }
 
 generateManifest();

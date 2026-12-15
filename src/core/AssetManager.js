@@ -1,162 +1,195 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 
+/**
+ * AssetManager — loads the FBX kit listed in public/info.json and turns each
+ * model into a render-ready "prefab".
+ *
+ * What it normalises so the rest of the code doesn't have to:
+ *  - Prefabs: each model's mesh parts are baked (hierarchy transform applied
+ *    to geometry) and re-pivoted per role: 'center' = bottom-centre of the
+ *    bounding box, 'origin' = the model's authored origin.
+ *  - Shared textures: every FBX references the same tex.png; it's uploaded once.
+ *  - Character: scaled to a real-world height, root motion stripped from the
+ *    walk clip (it moved the hips 1.5 m per cycle, which made walkers slide and
+ *    snap back), and its natural walk speed measured so animation can be synced
+ *    to movement speed.
+ */
 export class AssetManager {
-    constructor() {
+    /**
+     * @param {object} [opts]
+     * @param {number} [opts.characterHeight]  character height in world units
+     *   (default 2, as the /3d story renderer expects)
+     */
+    constructor(opts = {}) {
+        this.characterHeight = opts.characterHeight ?? 2;
         this.manifest = null;
         this.assets = [];
+        this.byId = new Map();
         this.generationConfig = {};
         this.models = new Map();
+        this.prefabs = new Map();
+        this.textures = new Map();
+        this.character = null;
         this.loader = new FBXLoader();
-        // Set resource path to root so FBX models can find tex.png
+        // FBX files reference tex.png relative to the site root
         this.loader.setResourcePath('/');
     }
 
     async loadManifest() {
         const response = await fetch('/info.json');
         this.manifest = await response.json();
-
-        // Store generation config
         this.generationConfig = this.manifest.generation || {};
 
-        // Filter out excluded assets
         const excluded = new Set(this.generationConfig.excludeAssets || []);
         this.assets = (this.manifest.assets || []).filter(a => !excluded.has(a.id));
-
-        console.log('Manifest loaded:', this.assets.length, 'assets');
-        if (excluded.size > 0) {
-            console.log(`  Excluded ${excluded.size} assets:`, [...excluded].join(', '));
-        }
+        this.byId = new Map(this.assets.map(a => [a.id, a]));
     }
 
-    /** Get the generation config from info.json */
     getConfig() {
         return this.generationConfig;
     }
 
-    async loadAllModels() {
-        const promises = this.assets.map(asset => this.loadModel(asset));
-        // Manually load character
-        promises.push(this.loadCharacter());
-        await Promise.all(promises);
-        console.log(`Models loaded: ${this.models.size} / ${this.assets.length + 1}`);
+    /** Role settings from info.json `generation.roles` (pivot, collider, shadow). */
+    roleConfig(role) {
+        return this.generationConfig.roles?.[role] || {};
     }
 
-    loadCharacter() {
-        return new Promise((resolve) => {
-            this.loader.load('character.fbx', (object) => {
-                object.traverse((child) => {
-                    if (child.isMesh) {
-                        child.castShadow = true;
-                        child.receiveShadow = true;
-                    }
-                });
+    async loadAllModels(onProgress) {
+        let done = 0;
+        const total = this.assets.length + 1;
+        const tick = () => onProgress?.(++done, total);
+        await Promise.all([
+            ...this.assets.map(a => this.loadModel(a).then(tick)),
+            this.loadCharacter().then(tick),
+        ]);
+    }
 
-                // Compute bounding box to determine natural size
+    _shareTexture(tex) {
+        if (!tex) return tex;
+        // FBX textures may still be loading here, so key on name + source
+        const key = `${tex.name}|${tex.image?.src || ''}`;
+        if (key === '|') return tex;
+        const existing = this.textures.get(key);
+        if (existing && existing !== tex) {
+            tex.dispose();
+            return existing;
+        }
+        this.textures.set(key, tex);
+        return tex;
+    }
+
+    _fixMaterials(object, brighten = false) {
+        object.traverse(child => {
+            if (!child.isMesh) return;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const mat of mats) {
+                if (!mat) continue;
+                if (mat.map) mat.map = this._shareTexture(mat.map);
+                // FBX Lambert/Phong materials import dull; lift them slightly
+                if (brighten && (mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) {
+                    mat.color?.multiplyScalar(1.2);
+                }
+                if (mat.emissive) mat.emissive.setHex(0x000000);
+                mat.needsUpdate = true;
+            }
+        });
+    }
+
+    loadModel(asset) {
+        return new Promise(resolve => {
+            this.loader.load(asset.path, object => {
+                this._fixMaterials(object, true);
+                object.updateMatrixWorld(true);
+
                 const box = new THREE.Box3().setFromObject(object);
-                const size = new THREE.Vector3();
-                box.getSize(size);
-                console.log(`Character Size: ${size.x.toFixed(3)} x ${size.y.toFixed(3)} x ${size.z.toFixed(3)}`);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                asset.dimensions = { x: size.x, y: size.y, z: size.z };
+                asset.centerOffset = { x: center.x, y: box.min.y, z: center.z };
 
-                // Auto-scale to ~2 units tall
-                // If size.y is reasonable, use it. Otherwise fallback.
-                let scale = 0.01;
-                if (size.y > 0) {
-                    scale = 2.0 / size.y;
-                }
-
-                // Safety clamp
-                if (!isFinite(scale) || scale === 0) scale = 0.01;
-
-                console.log(`Auto-scaling character. Original H: ${size.y.toFixed(3)}. Target H: 2.0. Factor: ${scale.toFixed(5)}`);
-                object.scale.set(scale, scale, scale);
-                console.log(`Character Bounding Box: min(${box.min.x.toFixed(2)}, ${box.min.y.toFixed(2)}, ${box.min.z.toFixed(2)}) max(${box.max.x.toFixed(2)}, ${box.max.y.toFixed(2)}, ${box.max.z.toFixed(2)})`);
-                console.log(`Character Size: ${size.x.toFixed(3)} x ${size.y.toFixed(3)} x ${size.z.toFixed(3)}`);
-
-                // FORCE SCALE: User reported "huge". Auto-scale might be failing due to weird bounds.
-                // Trying a fixed small scale to PROVE we can shrink it.
-                // const scale = 0.005;
-                // console.log(`Forcing scale to ${scale}`);
-                // object.scale.set(scale, scale, scale);
-
-                // Re-center if needed (FBX often have offset origins)
-                // We want the feet (bottom of box) to be at 0
-                // After scaling, the visual offset needs to be applied
-                // However, modifying position of the root object might be tricky if cloned
-                // It's often better to not bake position into the asset if we can avoid it, 
-                // but let's see where the origin is.
-                // For now, let's just trust the scale fix.
-
-                // Setup animation mixer
-                object.mixer = new THREE.AnimationMixer(object);
-                if (object.animations && object.animations.length > 0) {
-                    console.log(`Character has ${object.animations.length} animations:`);
-                    object.animations.forEach((anim, i) => {
-                        console.log(`  [${i}] "${anim.name}" (duration: ${anim.duration.toFixed(2)}s)`);
-                    });
-
-                    const action = object.mixer.clipAction(object.animations[0]);
-                    action.play();
-                } else {
-                    console.warn('AssetManager: character.fbx has no animations.');
-                }
-
-                this.models.set('character', object);
-                console.log('Loaded character.fbx');
+                this.models.set(asset.id, object);
                 resolve(object);
-            }, undefined, (err) => {
-                console.error('Failed to load character.fbx:', err);
+            }, undefined, err => {
+                console.warn(`Skipping ${asset.id}:`, err?.message || err);
                 resolve(null);
             });
         });
     }
 
-    loadModel(asset) {
-        return new Promise((resolve) => {
-            this.loader.load(asset.path, (object) => {
-                // Fix materials - FBX often loads with wrong material settings
-                object.traverse((child) => {
+    /**
+     * Baked, re-pivoted mesh parts for instancing.
+     * @returns {{parts:{geometry:THREE.BufferGeometry, material:THREE.Material|THREE.Material[]}[], castShadow:boolean, asset:object}|null}
+     */
+    getPrefab(id) {
+        if (this.prefabs.has(id)) return this.prefabs.get(id);
+        const model = this.models.get(id);
+        const asset = this.byId.get(id);
+        if (!model || !asset) return null;
+
+        const rc = this.roleConfig(asset.role);
+        const pivot = rc.pivot || 'center';
+        const off = asset.centerOffset;
+        const shift = new THREE.Matrix4();
+        if (pivot === 'center') shift.makeTranslation(-off.x, -off.y, -off.z);
+
+        const parts = [];
+        model.updateMatrixWorld(true);
+        model.traverse(child => {
+            if (!child.isMesh || child.isSkinnedMesh) return;
+            const geometry = child.geometry.clone();
+            geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(shift, child.matrixWorld));
+            geometry.computeBoundingSphere();
+            parts.push({ geometry, material: child.material });
+        });
+
+        const prefab = { parts, castShadow: rc.castShadow !== false, asset, pivot };
+        this.prefabs.set(id, prefab);
+        return prefab;
+    }
+
+    loadCharacter() {
+        const heightUnits = this.characterHeight;
+
+        return new Promise(resolve => {
+            this.loader.load('character.fbx', object => {
+                object.traverse(child => {
                     if (child.isMesh) {
                         child.castShadow = true;
                         child.receiveShadow = true;
-
-                        // Fix dull materials - ensure they respond to light properly
-                        if (child.material) {
-                            const mats = Array.isArray(child.material) ? child.material : [child.material];
-                            mats.forEach(mat => {
-                                // Convert to MeshStandardMaterial if it's MeshPhongMaterial or similar
-                                // FBX loader often creates MeshPhongMaterial which can look flat
-                                if (mat.isMeshPhongMaterial || mat.isMeshLambertMaterial) {
-                                    // Boost the existing material properties
-                                    if (mat.color) mat.color.multiplyScalar(1.2);
-                                    mat.needsUpdate = true;
-                                }
-                                // Ensure emissive doesn't wash out the model
-                                if (mat.emissive) {
-                                    mat.emissive.setHex(0x000000);
-                                }
-                            });
-                        }
+                        child.frustumCulled = false; // skinned bounds don't follow the animation
                     }
                 });
+                this._fixMaterials(object);
 
-                // Compute Bounding Box
                 const box = new THREE.Box3().setFromObject(object);
-                const size = new THREE.Vector3();
-                const center = new THREE.Vector3();
-                box.getSize(size);
-                box.getCenter(center);
+                const size = box.getSize(new THREE.Vector3());
+                const scale = size.y > 0 ? heightUnits / size.y : 0.01;
+                object.scale.setScalar(scale);
 
-                asset.dimensions = { x: size.x, y: size.y, z: size.z };
-                // Store center offset so we can re-center the model on the grid
-                asset.centerOffset = { x: center.x, y: box.min.y, z: center.z };
+                // Strip forward root motion from the walk clip and measure it
+                const clip = object.animations.find(a => a.duration > 0.1 && a.tracks.length) || null;
+                let walkSpeed = heightUnits * 0.8; // units/s fallback (~1.4 m/s)
+                if (clip) {
+                    const hips = clip.tracks.find(t => /Hips\.position$/.test(t.name));
+                    if (hips) {
+                        const v = hips.values;
+                        const n = v.length / 3;
+                        const dx = v[3 * n - 3] - v[0], dz = v[3 * n - 1] - v[2];
+                        const travel = Math.hypot(dx, dz) * scale;
+                        if (travel > 0) walkSpeed = travel / clip.duration;
+                        for (let k = 0; k < n; k++) {
+                            v[3 * k] = v[0];
+                            v[3 * k + 2] = v[2];
+                        }
+                    }
+                }
 
-                console.log(`Loaded ${asset.id}: ${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)}`);
-
-                this.models.set(asset.id, object);
+                this.character = { object, clip, walkSpeed };
+                this.models.set('character', object);
                 resolve(object);
-            }, undefined, (err) => {
-                console.warn(`Skipping ${asset.id}:`, err.message || err);
+            }, undefined, err => {
+                console.error('Failed to load character.fbx:', err);
                 resolve(null);
             });
         });
@@ -167,24 +200,35 @@ export class AssetManager {
     }
 
     getAsset(id) {
-        return this.assets.find(a => a.id === id);
+        return this.byId.get(id);
     }
 
-    getAssetsByType(type) {
-        return this.assets.filter(a => a.type === type && this.models.has(a.id));
-    }
-
-    /** Query loaded assets by their semantic role (e.g. 'road_straight', 'tree', 'car') */
     getAssetsByRole(role) {
         return this.assets.filter(a => a.role === role && this.models.has(a.id));
     }
 
-    /** Get IDs of loaded assets matching a role */
     getIdsByRole(role) {
         return this.getAssetsByRole(role).map(a => a.id);
     }
 
-    getAssetsByIds(ids) {
-        return ids.map(id => this.getAsset(id)).filter(a => a && this.models.has(a.id));
+    dispose() {
+        for (const prefab of this.prefabs.values()) {
+            for (const p of prefab.parts) p.geometry.dispose();
+        }
+        const mats = new Set();
+        const geos = new Set();
+        for (const model of this.models.values()) {
+            model.traverse(c => {
+                if (!c.isMesh) return;
+                geos.add(c.geometry);
+                (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => m && mats.add(m));
+            });
+        }
+        geos.forEach(g => g.dispose());
+        mats.forEach(m => m.dispose());
+        this.textures.forEach(t => t.dispose());
+        this.prefabs.clear();
+        this.models.clear();
+        this.textures.clear();
     }
 }

@@ -2,140 +2,187 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AssetManager } from '../core/AssetManager.js';
-import { CityRenderer } from '../core/CityRenderer.js';
-import { CityGenerator } from '../logic/CityGenerator.js';
-import { RoadGraph } from '../logic/RoadGraph.js';
-import { SidewalkGraph } from '../logic/SidewalkGraph.js';
-import { VehicleAnimator } from '../logic/VehicleAnimator.js';
-import { PedestrianSystem } from '../logic/PedestrianSystem.js';
-import { DrivingController } from '../logic/DrivingController.js';
+import { WorldLayout } from '../world/WorldLayout.js';
+import { BlockBuilder } from '../world/BlockBuilder.js';
+import { InstancedWorld } from '../world/InstancedWorld.js';
+import { Colliders } from '../world/Colliders.js';
+import { ChunkStreamer } from '../world/ChunkStreamer.js';
+import { TrafficSystem } from '../world/TrafficSystem.js';
+import { PedestrianSystem } from '../world/PedestrianSystem.js';
+import { DrivingController } from '../world/DrivingController.js';
+import { measureSurfaces } from '../world/measureSurfaces.js';
 import styles from './ExplorePage.module.css';
 
 /**
- * ExplorePage — free-roam city sandbox (/explore)
+ * ExplorePage — endless free-roam city (/explore).
  *
- * The original standalone city view (formerly src/main.js): generated city,
- * AI traffic, pedestrians, orbit camera, and "Drive" to take over a car
- * (WASD / arrows, Esc to exit).
+ * The city is generated around you as you move: blocks within the focus
+ * radius (info.json → generation.world.focusRadiusMeters) are built, blocks
+ * behind you are dropped. Traffic and pedestrians live inside the same
+ * radius. Orbit the camera, or press Drive to take a car
+ * (WASD/arrows, Space handbrake, C camera, Esc to get out).
  */
+const SKY = 0xb9d3e6;
+
 export function ExplorePage() {
     const mountRef = useRef(null);
-    const driveRef = useRef(null);       // () => void, set once the city is ready
+    const driveRef = useRef(null);
     const speedRef = useRef(null);
+    const statsRef = useRef(null);
 
-    const [status,  setStatus]  = useState('Loading manifest...');
-    const [ready,   setReady]   = useState(false);
+    const [status, setStatus] = useState('Loading city kit…');
+    const [progress, setProgress] = useState(0);
+    const [ready, setReady] = useState(false);
     const [driving, setDriving] = useState(false);
+    const [showStats, setShowStats] = useState(false);
 
     useEffect(() => {
         const mount = mountRef.current;
         let cancelled = false;
         let rafId = 0;
 
-        // ─── Scene ────────────────────────────────────────────────────
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0xa0a0a0);
-        scene.fog = new THREE.Fog(0xa0a0a0, 10, 500);
-
-        const camera = new THREE.PerspectiveCamera(75, mount.clientWidth / mount.clientHeight, 1, 1000);
-        camera.position.set(0, 50, 50);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setPixelRatio(window.devicePixelRatio);
+        // ─── Renderer / scene ─────────────────────────────────────────
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.domElement.className = styles.canvas;
         mount.appendChild(renderer.domElement);
 
-        // ─── Lights ───────────────────────────────────────────────────
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444);
-        hemiLight.position.set(0, 200, 0);
-        scene.add(hemiLight);
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(SKY);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff);
-        dirLight.position.set(0, 200, 100);
-        dirLight.castShadow = true;
-        dirLight.shadow.camera.top = 180;
-        dirLight.shadow.camera.bottom = -100;
-        dirLight.shadow.camera.left = -120;
-        dirLight.shadow.camera.right = 120;
-        scene.add(dirLight);
+        const camera = new THREE.PerspectiveCamera(60, mount.clientWidth / mount.clientHeight, 0.5, 1500);
+        camera.position.set(0, 140, 190);
 
-        // ─── Ground ───────────────────────────────────────────────────
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x5a5a60, 1.6);
+        scene.add(hemi);
+        const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.left = -110;
+        sun.shadow.camera.right = 110;
+        sun.shadow.camera.top = 110;
+        sun.shadow.camera.bottom = -110;
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 500;
+        sun.shadow.bias = -0.0005;
+        sun.shadow.normalBias = 0.4;
+        scene.add(sun, sun.target);
+        const SUN_OFFSET = new THREE.Vector3(120, 220, 80);
+
+        // Ground follows the focus, so it never ends
         const ground = new THREE.Mesh(
-            new THREE.PlaneGeometry(2000, 2000),
-            new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.8, metalness: 0.2 }),
+            new THREE.PlaneGeometry(4000, 4000),
+            new THREE.MeshLambertMaterial({ color: 0x6b6f66 }),
         );
         ground.rotation.x = -Math.PI / 2;
-        ground.position.y = -0.1; // slightly below roads to avoid z-fighting
+        ground.position.y = -0.05;
         ground.receiveShadow = true;
         scene.add(ground);
 
-        // ─── Controls ─────────────────────────────────────────────────
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
-        controls.target.set(0, 0, 0);
+        controls.maxPolarAngle = Math.PI * 0.47;
+        controls.minDistance = 15;
+        controls.maxDistance = 450;
+        controls.screenSpacePanning = false;
 
-        // ─── Systems ──────────────────────────────────────────────────
-        let vehicleAnimator = null;
-        let pedestrianSystem = null;
-        let drivingController = null;
+        // ─── World systems (created after assets load) ────────────────
+        const am = new AssetManager();
+        const statics = new InstancedWorld(scene, am);
+        const dynamics = new InstancedWorld(scene, am);
+        const colliders = new Colliders(16);
+        let layout, streamer, traffic, peds, drive;
         const clock = new THREE.Clock();
+        let fpsAcc = 0, fpsFrames = 0, fps = 0;
+
+        const focus = () =>
+            drive?.active ? { x: drive.x, z: drive.z } : { x: controls.target.x, z: controls.target.z };
 
         async function init() {
             try {
-                const assetManager = new AssetManager();
-                await assetManager.loadManifest();
+                await am.loadManifest();
                 if (cancelled) return;
-                setStatus(`Manifest loaded. ${assetManager.assets.length} assets. Loading models...`);
-
-                await assetManager.loadAllModels();
+                // Real-world character height for this page's scale
+                const wcfg = am.getConfig().world || {};
+                am.characterHeight = (wcfg.pedestrians?.heightMeters ?? 1.75) / (wcfg.metersPerUnit ?? 0.65);
+                await am.loadAllModels((done, total) => {
+                    if (!cancelled) setProgress(done / total);
+                });
                 if (cancelled) return;
-                setStatus('Models loaded. Generating city...');
 
-                const cityRenderer = new CityRenderer(scene, assetManager);
-                const generator = new CityGenerator(assetManager);
-                const items = generator.generate();
-                cityRenderer.renderItems(items);
+                const gen = am.getConfig();
+                const w = gen.world || {};
+                const mpu = w.metersPerUnit ?? 0.65;
+                const focusR = (w.focusRadiusMeters ?? 200) / mpu;
+                const unloadR = focusR + (w.unloadMarginMeters ?? 50) / mpu;
 
-                setStatus('Building graphs...');
-                const roadGraph = new RoadGraph();
-                roadGraph.buildFromGenerator(generator);
-                const sidewalkGraph = new SidewalkGraph();
-                sidewalkGraph.buildFromGenerator(generator);
-
-                vehicleAnimator = new VehicleAnimator(scene, assetManager, roadGraph, {
-                    poolSize: 30,
-                    speed: 25,
-                    pathLength: 8,
+                layout = new WorldLayout(gen);
+                const builder = new BlockBuilder(layout, am);
+                measureSurfaces(layout, am, builder.ids('road_straight')[0]);
+                streamer = new ChunkStreamer(layout, builder, statics, colliders, {
+                    loadRadius: focusR,
+                    unloadRadius: unloadR,
+                    maxBuildsPerFrame: w.maxBlocksPerFrame ?? 2,
                 });
-                vehicleAnimator.init();
 
-                pedestrianSystem = new PedestrianSystem(scene, assetManager, sidewalkGraph, {
-                    count: 40,
-                    speed: 8,
+                // Start in the middle of block (0,0)'s first intersection
+                const start = layout.nodePos(0, 0);
+                controls.target.set(start.x, 0, start.z);
+                camera.position.set(start.x + 60, 110, start.z + 150);
+
+                setStatus('Building streets…');
+                streamer.fill(start.x, start.z);
+
+                // Fog hides blocks popping in at the edge of the radius
+                scene.fog = new THREE.Fog(SKY, focusR * 0.45, focusR * 0.95);
+                camera.far = focusR * 1.4;
+                camera.updateProjectionMatrix();
+
+                traffic = new TrafficSystem(layout, streamer, dynamics, am, {
+                    count: w.traffic?.count ?? 36,
+                    cruiseSpeed: (w.traffic?.speedKmh ?? 40) / 3.6 / mpu,
+                    radius: focusR * 0.9,
+                    yawOffset: w.vehicleYawOffset ?? -Math.PI / 2,
                 });
-                pedestrianSystem.init();
+                traffic.init(start.x, start.z);
 
-                drivingController = new DrivingController(camera, scene);
-                drivingController.onEnter = () => setDriving(true);
-                drivingController.onExit = (vehicleIdx, exitPos) => {
+                peds = new PedestrianSystem(scene, layout, streamer, am, {
+                    count: w.pedestrians?.count ?? 40,
+                    speed: (w.pedestrians?.speedKmh ?? 5) / 3.6 / mpu,
+                    radius: Math.min(focusR * 0.6, 180),
+                });
+                peds.init(start.x, start.z);
+                traffic.pedestrians = peds.positions;
+
+                drive = new DrivingController(camera, colliders, {
+                    metersPerUnit: mpu,
+                    maxSpeedKmh: w.player?.maxSpeedKmh ?? 120,
+                });
+                drive.onExit = v => {
+                    traffic.release(v);
+                    controls.enabled = true;
+                    controls.target.set(drive.x, 0, drive.z);
+                    const back = 30;
+                    camera.position.set(drive.x - Math.sin(drive.h) * back, 22, drive.z - Math.cos(drive.h) * back);
                     setDriving(false);
-                    // Hand the released vehicle back to the AI
-                    if (vehicleAnimator && vehicleIdx >= 0 && exitPos) {
-                        vehicleAnimator.enableVehicle(vehicleIdx, exitPos);
-                    }
                 };
 
-                // Take over a random AI vehicle
                 driveRef.current = () => {
-                    if (!vehicleAnimator || !drivingController || drivingController.active) return;
-                    const idx = Math.floor(Math.random() * vehicleAnimator.vehicles.length);
-                    const mesh = vehicleAnimator.getVehicleMesh(idx);
-                    if (!mesh) return;
-                    vehicleAnimator.disableVehicle(idx);
-                    drivingController.enter(mesh, idx, controls);
+                    if (drive.active) return;
+                    const f = focus();
+                    const v = traffic.nearest(f.x, f.z);
+                    if (!v) return;
+                    traffic.takeControl(v);
+                    controls.enabled = false;
+                    drive.enter(v);
+                    setDriving(true);
                 };
+
+                // Handy for debugging in the browser console (dev server only)
+                if (import.meta.env.DEV) window.__explore = { scene, camera, controls, layout, streamer, traffic, peds, drive, colliders, statics, am };
 
                 setReady(true);
                 setStatus('');
@@ -148,24 +195,53 @@ export function ExplorePage() {
         // ─── Loop ─────────────────────────────────────────────────────
         function animate() {
             rafId = requestAnimationFrame(animate);
-            const dt = clock.getDelta();
+            const dt = Math.min(clock.getDelta(), 0.1);
 
-            vehicleAnimator?.update(dt);
-            pedestrianSystem?.update(dt);
+            if (streamer) {
+                if (drive.active) {
+                    traffic.obstacles = [{ x: drive.x, z: drive.z, r: drive.vehicle.length / 2 }];
+                    drive.update(dt, traffic);
+                } else {
+                    traffic.obstacles = [];
+                    controls.update();
+                }
 
-            if (drivingController?.active) {
-                drivingController.update(dt);
-                if (speedRef.current) {
-                    speedRef.current.textContent = Math.abs(Math.round(drivingController.velocity * 3.6));
+                const f = focus();
+                streamer.update(f.x, f.z);
+                traffic.update(dt, f.x, f.z);
+                peds.update(dt, f.x, f.z, drive.active ? drive.box : null, camera.position);
+
+                ground.position.set(Math.round(f.x / 50) * 50, -0.05, Math.round(f.z / 50) * 50);
+                sun.target.position.set(f.x, 0, f.z);
+                sun.position.copy(sun.target.position).add(SUN_OFFSET);
+
+                statics.flush();
+                dynamics.flush();
+
+                if (drive.active && speedRef.current) {
+                    speedRef.current.textContent = Math.round(drive.speedKmh);
                 }
             } else {
                 controls.update();
             }
 
             renderer.render(scene, camera);
+
+            fpsAcc += dt; fpsFrames++;
+            if (fpsAcc >= 0.5) {
+                fps = Math.round(fpsFrames / fpsAcc);
+                fpsAcc = 0; fpsFrames = 0;
+                if (statsRef.current && streamer) {
+                    const info = renderer.info.render;
+                    const inst = statics.stats();
+                    statsRef.current.textContent =
+                        `${fps} fps · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris\n` +
+                        `${streamer.loaded.size} blocks (${streamer.pending} queued) · ${inst.instances} objects\n` +
+                        `${traffic.activeCount} cars · ${peds.activeCount} people`;
+                }
+            }
         }
 
-        // ─── Resize ───────────────────────────────────────────────────
         const onResize = () => {
             const w = mount.clientWidth, h = mount.clientHeight;
             if (!w || !h) return;
@@ -174,6 +250,13 @@ export function ExplorePage() {
             renderer.setSize(w, h);
         };
         window.addEventListener('resize', onResize);
+        const onKey = e => {
+            if (e.code === 'F3' || (e.code === 'KeyI' && !drive?.active)) {
+                e.preventDefault();
+                setShowStats(s => !s);
+            }
+        };
+        window.addEventListener('keydown', onKey);
 
         init();
         animate();
@@ -181,18 +264,20 @@ export function ExplorePage() {
         return () => {
             cancelled = true;
             cancelAnimationFrame(rafId);
+            if (import.meta.env.DEV) delete window.__explore;
             window.removeEventListener('resize', onResize);
+            window.removeEventListener('keydown', onKey);
             driveRef.current = null;
-            if (drivingController) {
-                drivingController.onExit = null;
-                drivingController.exit(); // removes its key listeners
-            }
+            drive?.dispose();
+            peds?.dispose();
+            streamer?.dispose();
+            statics.dispose();
+            dynamics.dispose();
+            colliders.clear();
+            am.dispose();
             controls.dispose();
-            scene.traverse(obj => {
-                obj.geometry?.dispose();
-                const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-                mats.forEach(m => m.dispose());
-            });
+            ground.geometry.dispose();
+            ground.material.dispose();
             renderer.dispose();
             renderer.domElement.remove();
         };
@@ -202,12 +287,23 @@ export function ExplorePage() {
         <div className={styles.page}>
             <div ref={mountRef} className={styles.mount} />
 
-            {status && <div className={styles.status}>{status}</div>}
+            {!ready && (
+                <div className={styles.loading}>
+                    <div>{status}</div>
+                    <div className={styles.bar}><div style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+                </div>
+            )}
+            {ready && status && <div className={styles.status}>{status}</div>}
+
+            <pre ref={statsRef} className={styles.stats} hidden={!showStats} />
 
             {ready && !driving && (
-                <button className={styles.driveBtn} onClick={() => driveRef.current?.()}>
-                    🚗 Drive
-                </button>
+                <div className={styles.bottom}>
+                    <button className={styles.driveBtn} onClick={() => driveRef.current?.()}>
+                        🚗 Drive
+                    </button>
+                    <div className={styles.keys}>Drag to orbit · right-drag to pan · I for stats</div>
+                </div>
             )}
 
             {driving && (
@@ -217,7 +313,7 @@ export function ExplorePage() {
                         <span className={styles.unit}>km/h</span>
                     </div>
                     <div className={styles.keys}>
-                        WASD / Arrows to drive · Esc to exit
+                        WASD / arrows · Space handbrake · C camera · Esc get out
                     </div>
                 </div>
             )}

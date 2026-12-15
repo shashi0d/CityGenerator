@@ -44,7 +44,113 @@
       "Tram_2",
       "Tram_3",
       "Tram_4"
-    ]
+    ],
+    "world": {
+      "seed": 1337,
+      "metersPerUnit": 0.65,
+      "focusRadiusMeters": 200,
+      "unloadMarginMeters": 50,
+      "maxBlocksPerFrame": 2,
+      "laneOffset": 6.4,
+      "sidewalkOffset": 12.2,
+      "crosswalkOffset": 15.7,
+      "curbOffset": 14.7,
+      "facadeOffset": 17.5,
+      "vehicleYawOffset": 1.5707963,
+      "signals": {
+        "greenSeconds": 14,
+        "yellowSeconds": 3,
+        "allRedSeconds": 2
+      },
+      "traffic": {
+        "count": 36,
+        "speedKmh": 40
+      },
+      "pedestrians": {
+        "count": 40,
+        "speedKmh": 5,
+        "heightMeters": 1.75
+      },
+      "player": {
+        "maxSpeedKmh": 120
+      },
+      "assetsByRole": {
+        "road_crossing": [
+          "Road_Crossroads_1"
+        ],
+        "road_straight": [
+          "Road_1"
+        ],
+        "road_special": [
+          "Road_Manhole_1"
+        ]
+      }
+    },
+    "roles": {
+      "road_straight": {
+        "pivot": "origin",
+        "castShadow": false
+      },
+      "road_crosswalk": {
+        "pivot": "origin",
+        "castShadow": false
+      },
+      "road_crossing": {
+        "pivot": "origin",
+        "castShadow": false
+      },
+      "road_special": {
+        "pivot": "origin",
+        "castShadow": false
+      },
+      "road_railroad": {
+        "pivot": "origin",
+        "castShadow": false
+      },
+      "building": {
+        "collider": "box"
+      },
+      "traffic_light": {
+        "pivot": "origin",
+        "collider": {
+          "r": 0.5
+        }
+      },
+      "street_light": {
+        "pivot": "origin",
+        "collider": {
+          "r": 0.45
+        }
+      },
+      "tree": {
+        "collider": {
+          "r": 0.7
+        }
+      },
+      "sign": {
+        "collider": {
+          "r": 0.35
+        }
+      },
+      "clutter": {
+        "collider": {
+          "r": 0.5
+        }
+      },
+      "vendor": {
+        "collider": "box"
+      },
+      "shelter": {
+        "collider": "box"
+      },
+      "big_sign": {
+        "collider": "box"
+      },
+      "barrier": {
+        "collider": "box"
+      }
+    },
+    "_doc": "Top-level values are used by the /3d story city. generation.world is the endless /explore city: distances in world units (~0.65 m each, see world.metersPerUnit). roles: per-role pivot ('center' = bottom-centre of bounds, 'origin' = authored origin), collider ('box' = model bounds, {r} = circle radius) and castShadow. world.assetsByRole narrows a role to specific assets for the endless city (e.g. the only crossroads tile with crosswalks, the straight tile with lane markings)."
   },
   "assets": [
     {
