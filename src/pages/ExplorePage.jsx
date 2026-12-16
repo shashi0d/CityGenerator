@@ -2,28 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AssetManager } from '../core/AssetManager.js';
-import { WorldLayout } from '../world/WorldLayout.js';
-import { BlockBuilder } from '../world/BlockBuilder.js';
-import { InstancedWorld } from '../world/InstancedWorld.js';
 import { GroundLayer } from '../world/GroundLayer.js';
 import { Colliders } from '../world/Colliders.js';
-import { ChunkStreamer } from '../world/ChunkStreamer.js';
-import { TrafficSystem } from '../world/TrafficSystem.js';
-import { PedestrianSystem } from '../world/PedestrianSystem.js';
 import { DrivingController } from '../world/DrivingController.js';
-import { measureRoadKit } from '../world/measureRoadKit.js';
-import { auditCity } from '../world/auditCity.js';
+import kit from '../city/kit.json';
+import { CityPlan } from '../city/plan.js';
+import { CellBuilder } from '../city/builder.js';
+import { CityStreamer } from '../city/streamer.js';
+import { KitRenderer } from '../city/render.js';
+import { Lanes } from '../city/lanes.js';
+import { Traffic, CAR_MODELS } from '../city/traffic.js';
+import { Pedestrians } from '../city/peds.js';
 import styles from './ExplorePage.module.css';
 
 /**
  * ExplorePage — endless free-roam city (/explore).
  *
- * The city is generated around you as you move: blocks within the focus
- * radius (info.json → generation.world.focusRadiusMeters) are built, blocks
- * behind you are dropped. Traffic and pedestrians live inside the same
- * radius. Orbit the camera, or press Drive to take a car
- * (WASD/arrows, Space handbrake, C camera, Esc to get out).
+ * The street network (src/city/plan.js) is laid out on Kenney road tiles:
+ * arterials with roundabouts and lights, and districts between them each
+ * with their own street pattern. Macro cells within the focus radius are
+ * built as you move and dropped behind you. Traffic drives the lane graph,
+ * people walk the sidewalks and cross at zebras. Orbit the camera, or press
+ * Drive to take a car (WASD/arrows, Space handbrake, C camera, Esc).
+ *
+ * World units are metres.
  */
+const SEED = 1337;
+const FOCUS_RADIUS = 260;
 const SKY = 0xc9dbe8;      // horizon / fog colour
 const ZENITH = 0x6f9fd0;   // top of the sky dome
 
@@ -113,17 +118,16 @@ export function ExplorePage() {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.maxPolarAngle = Math.PI * 0.47;
-        controls.minDistance = 15;
+        controls.minDistance = 8;
         controls.maxDistance = 450;
         controls.screenSpacePanning = false;
 
         // ─── World systems (created after assets load) ────────────────
         const am = new AssetManager();
-        const statics = new InstancedWorld(scene, am);
-        const dynamics = new InstancedWorld(scene, am);
+        const kitRenderer = new KitRenderer(scene);
         const groundLayer = new GroundLayer(scene);
         const colliders = new Colliders(16);
-        let layout, streamer, traffic, peds, drive;
+        let plan, streamer, traffic, peds, drive;
         let fogNear = 150, fogFar = 300, baseFar = 450;
         const clock = new THREE.Clock();
         let fpsAcc = 0, fpsFrames = 0, fps = 0;
@@ -133,75 +137,46 @@ export function ExplorePage() {
 
         async function init() {
             try {
-                await am.loadManifest();
+                plan = new CityPlan(SEED);
+                const builder = new CellBuilder(plan, kit);
+                // Every kit model the builder and traffic can place
+                const ids = [...new Set([...builder.requiredModels(), ...CAR_MODELS.map(m => m[0])])];
+                await kitRenderer.load(ids, f => { if (!cancelled) setProgress(f * 0.85); });
                 if (cancelled) return;
-                // Real-world character height for this page's scale
-                const wcfg = am.getConfig().world || {};
-                am.characterHeight = (wcfg.pedestrians?.heightMeters ?? 1.75) / (wcfg.metersPerUnit ?? 0.65);
-                await am.loadAllModels((done, total) => {
-                    if (!cancelled) setProgress(done / total);
-                });
+                setStatus('Loading people…');
+                am.characterHeight = 1.75;
+                await am.loadCharacter();
                 if (cancelled) return;
+                setProgress(1);
 
-                const gen = am.getConfig();
-                const w = gen.world || {};
-                const mpu = w.metersPerUnit ?? 0.65;
-                const focusR = (w.focusRadiusMeters ?? 200) / mpu;
-                const unloadR = focusR + (w.unloadMarginMeters ?? 50) / mpu;
-
-                // Street dimensions come from the road models themselves
-                const tiles = w.roadTiles || {};
-                const { kit, measured } = measureRoadKit(
-                    am,
-                    tiles.arterial?.[0] || am.getIdsByRole('road_straight')[0],
-                    w.junctionTiles?.signal || am.getIdsByRole('road_crossing')[0],
-                );
-                if (measured.length < 10) console.warn('[explore] road kit partly measured:', measured);
-                layout = new WorldLayout(gen, kit);
-                const builder = new BlockBuilder(layout, am);
-                streamer = new ChunkStreamer(layout, builder, statics, colliders, {
-                    loadRadius: focusR,
-                    unloadRadius: unloadR,
-                    maxBuildsPerFrame: w.maxBlocksPerFrame ?? 2,
-                    ground: groundLayer,
+                streamer = new CityStreamer(plan, builder, kitRenderer, colliders, groundLayer, {
+                    radius: FOCUS_RADIUS,
+                    unloadRadius: FOCUS_RADIUS + 90,
                 });
 
-                // Start in the middle of block (0,0)'s first intersection
-                const start = layout.nodePos(0, 0);
+                // Start on the first arterial crossing
+                const start = { x: plan.xl.at(0) * kit.tile, z: plan.zl.at(0) * kit.tile };
                 controls.target.set(start.x, 0, start.z);
-                camera.position.set(start.x + 60, 110, start.z + 150);
+                camera.position.set(start.x + 70, 120, start.z + 160);
 
                 setStatus('Building streets…');
                 streamer.fill(start.x, start.z);
 
-                // Fog hides blocks popping in at the edge of the radius
-                fogNear = focusR * 0.45;
-                fogFar = focusR * 0.95;
-                baseFar = focusR * 1.4;
+                // Fog hides cells popping in at the edge of the radius
+                fogNear = FOCUS_RADIUS * 0.5;
+                fogFar = FOCUS_RADIUS * 0.98;
+                baseFar = FOCUS_RADIUS * 1.5;
                 scene.fog = new THREE.Fog(SKY, fogNear, fogFar);
                 camera.far = baseFar;
                 camera.updateProjectionMatrix();
 
-                traffic = new TrafficSystem(layout, streamer, dynamics, am, {
-                    count: w.traffic?.count ?? 36,
-                    radius: focusR * 0.9,
-                    yawOffset: w.vehicleYawOffset ?? -Math.PI / 2,
-                });
+                const lanes = new Lanes(kit);
+                traffic = new Traffic(plan, lanes, streamer, kitRenderer, kit, { count: 40, radius: FOCUS_RADIUS * 0.85, seed: SEED });
+                peds = new Pedestrians(scene, plan, traffic, streamer, kit, am.character, { count: 50, radius: 160, seed: SEED });
                 traffic.init(start.x, start.z);
-
-                peds = new PedestrianSystem(scene, layout, streamer, am, {
-                    count: w.pedestrians?.count ?? 40,
-                    speed: (w.pedestrians?.speedKmh ?? 5) / 3.6 / mpu,
-                    radius: Math.min(focusR * 0.6, 180),
-                });
                 peds.init(start.x, start.z);
-                traffic.pedestrians = peds.positions;
-                peds.traffic = traffic;
 
-                drive = new DrivingController(camera, colliders, {
-                    metersPerUnit: mpu,
-                    maxSpeedKmh: w.player?.maxSpeedKmh ?? 120,
-                });
+                drive = new DrivingController(camera, colliders, { metersPerUnit: 1, maxSpeedKmh: 120 });
                 drive.onExit = v => {
                     traffic.release(v);
                     controls.enabled = true;
@@ -224,23 +199,9 @@ export function ExplorePage() {
 
                 // Handy for debugging in the browser console (dev server only)
                 if (import.meta.env.DEV) window.__explore = {
-                    scene, camera, controls, layout, builder, streamer, traffic, peds, drive, colliders, statics, am,
-                    audit: opts => auditCity(layout, builder, am, opts),
-                    // Snapshot of measured asset sizes + road kit for the headless tests
-                    fixture: () => ({
-                        _doc: 'Measured by /explore at load (AssetManager + measureRoadKit). Regenerate in dev: __explore.saveFixture()',
-                        roadKit: layout.kit,
-                        assets: am.assets.filter(a => a.dimensions).map(a => ({
-                            id: a.id, role: a.role,
-                            dimensions: { x: a.dimensions.x, y: a.dimensions.y, z: a.dimensions.z },
-                            centerOffset: { x: a.centerOffset.x, y: a.centerOffset.y, z: a.centerOffset.z },
-                        })),
-                    }),
+                    scene, camera, controls, plan, builder, streamer, traffic, peds, drive, colliders, kitRenderer, am, kit,
                     // Rebuild public/character.glb from character.fbx (see src/dev/bakeCharacter.js)
                     bakeCharacter: () => import('../dev/bakeCharacter.js').then(m => m.bakeCharacter()),
-                    saveFixture: () => fetch('/__dev/fixture', {
-                        method: 'POST', body: JSON.stringify(window.__explore.fixture()),
-                    }).then(r => r.text()),
                 };
 
                 setReady(true);
@@ -276,14 +237,13 @@ export function ExplorePage() {
                 camera.updateProjectionMatrix();
                 streamer.update(f.x, f.z);
                 traffic.update(dt, f.x, f.z);
-                peds.update(dt, f.x, f.z, drive.active ? drive.box : null, camera.position);
+                peds.update(dt, f.x, f.z, camera);
 
                 ground.position.set(Math.round(f.x / 50) * 50, -0.05, Math.round(f.z / 50) * 50);
                 sun.target.position.set(f.x, 0, f.z);
                 sun.position.copy(sun.target.position).add(SUN_OFFSET);
 
-                statics.flush();
-                dynamics.flush();
+                kitRenderer.flush();
                 groundLayer.flush();
 
                 if (drive.active && speedRef.current) {
@@ -303,10 +263,10 @@ export function ExplorePage() {
                 fpsAcc = 0; fpsFrames = 0;
                 if (statsRef.current && streamer) {
                     const info = renderer.info.render;
-                    const inst = statics.stats();
+                    const inst = kitRenderer.flush();
                     statsRef.current.textContent =
                         `${fps} fps · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris\n` +
-                        `${streamer.loaded.size} blocks (${streamer.pending} queued) · ${inst.instances} objects\n` +
+                        `${streamer.loaded.size} cells (${streamer.pending} queued) · ${inst.instances} objects\n` +
                         `${traffic.activeCount} cars · ${peds.activeCount} people`;
                 }
             }
@@ -340,12 +300,12 @@ export function ExplorePage() {
             driveRef.current = null;
             drive?.dispose();
             peds?.dispose();
+            traffic?.dispose();
             streamer?.dispose();
-            statics.dispose();
+            kitRenderer.dispose();
             groundLayer.dispose();
             sky.geometry.dispose();
             sky.material.dispose();
-            dynamics.dispose();
             colliders.clear();
             am.dispose();
             controls.dispose();

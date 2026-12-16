@@ -39,34 +39,6 @@ const serveExternalAssets = () => ({
     }
 });
 
-// Dev only: /explore posts the asset/road-kit measurements it made at load
-// (__explore.saveFixture()) so the headless tests run on real dimensions
-// without loading 100+ FBX files. Writes exactly one file.
-const saveTestFixture = () => ({
-    name: 'save-test-fixture',
-    apply: 'serve',
-    configureServer(server) {
-        server.middlewares.use('/__dev/fixture', (req, res) => {
-            if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
-            let body = '';
-            req.on('data', c => { body += c; if (body.length > 2e6) req.destroy(); });
-            req.on('end', () => {
-                try {
-                    const data = JSON.parse(body);
-                    if (!data.roadKit || !Array.isArray(data.assets)) throw new Error('not a kit fixture');
-                    const out = path.resolve(__dirname, 'tests/fixtures/kit.json');
-                    fs.mkdirSync(path.dirname(out), { recursive: true });
-                    fs.writeFileSync(out, JSON.stringify(data, null, 1) + '\n');
-                    res.end('saved ' + out);
-                } catch (e) {
-                    res.statusCode = 400;
-                    res.end(String(e.message));
-                }
-            });
-        });
-    },
-});
-
 // Dev-only: receives the baked pedestrian from __explore.bakeCharacter()
 const saveBakedCharacter = () => ({
     name: 'save-baked-character',
@@ -89,7 +61,7 @@ const saveBakedCharacter = () => ({
 });
 
 export default defineConfig({
-    plugins: [react(), serveExternalAssets(), saveTestFixture(), saveBakedCharacter()],
+    plugins: [react(), serveExternalAssets(), saveBakedCharacter()],
     server: {
         fs: {
             allow: [
