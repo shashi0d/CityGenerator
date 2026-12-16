@@ -10,15 +10,16 @@ import * as THREE from 'three';
  * Rectangles of one block never overlap, so they can all sit at one height.
  */
 export const GROUND_COLORS = {
-    paving: 0xa9a49b,
-    plaza: 0xb5ad9e,
-    asphalt: 0x45464a,
-    grass: 0x5f7c43,
-    lawn: 0x678449,
-    garden: 0x5e7a40,
-    park: 0x56763c,
-    hedge: 0x34502a,
-    yard: 0x8f8c84,
+    // Cool greys and greens that sit with the Kenney palette
+    paving: 0xb4b8c4,
+    plaza: 0xc6c3bd,
+    asphalt: 0x6a6e7c,
+    grass: 0x6f9a4a,
+    lawn: 0x76a24f,
+    garden: 0x6c9a48,
+    park: 0x63923f,
+    hedge: 0x3f6a2e,
+    yard: 0x9da0a8,
 };
 
 const _m = new THREE.Matrix4();
