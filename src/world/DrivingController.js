@@ -128,7 +128,7 @@ export class DrivingController {
 
     /**
      * @param {number} dt
-     * @param {import('./TrafficSystem.js').TrafficSystem} traffic
+     * @param {import('../city/traffic.js').Traffic} traffic
      */
     update(dt, traffic) {
         if (!this.active) return;
